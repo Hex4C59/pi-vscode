@@ -209,6 +209,8 @@ At the original intermediate T014-01 stage, latest-file confirmation, fixed sele
 
 ### REQ-004 — Observable task execution
 
+**Approved bounded maintenance (2026-10-04; revised by the maintainer):** Typing and internal input acknowledgements must not move the composer or conversation. Do not display “Synchronizing draft…” at any time, including delayed acknowledgement, and do not reserve a blank status slot for it. The input is a prompt, not a user-facing draft-saving workflow. Preserve internal acknowledgement authority and send admission without changing runtime or protocol behavior. Browser checks precede implementation; [approval and evidence](discussions/2026-10-04-composer-jump-diagnosis.md). Native installed-package re-verification is separate from browser evidence.
+
 **WI-087 approved Build slice (bounded eight-gap execution request; REQ-004, recorded 2026-10-02 UTC):** Safe Mermaid flowchart/graph and sequence fences offer explicit bounded local rendering after a closing fence, retaining selectable source and existing Copy. Unsupported, unsafe, incomplete, invalid or over-budget diagrams clearly retain source rather than imply rendered success. No message-controlled configuration, callbacks, HTML/images/resources or implicit networking; unchanged CSP/execution/local-resource permissions. Rendering cancellation/deadline revokes display authority without pretending to interrupt synchronous upstream work. [Prepare, budgets and bounded delegated acceptance](archive/2026-10-02-wi-087-mermaid.md). Accepted on October 3, 2026 under the explicit Goal delegation after independent actual F5 and installed-VSIX verification; not maintainer personal testing or whole-Mermaid parity.
 
 

@@ -5,7 +5,7 @@
 - 翻译状态：Machine Draft
 - 权威原文：[README.md](README.md)
 - 原文版本：Uncommitted baseline
-- 最近同步：2026-10-01
+- 最近同步：2026-10-04
 
 - 类型：参考
 - 状态：Accepted
@@ -60,6 +60,8 @@
 - [架构评估 — 2026-10-01](2026-10-01-architecture-assessment.zh.md)
 
 ### 技术调研、测量与运行证据
+
+- [输入框跳动 — 有界诊断](2026-10-04-composer-jump-diagnosis.zh.md)
 
 - [WI-079 并行派工准备](2026-10-02-wi079-parallel-dispatch.zh.md)
 - [WI-004 Prepare — 固定 pi `0.85.1` RPC 证据](2026-09-21-wi-004-rpc-evidence-0.85.1.zh.md)
