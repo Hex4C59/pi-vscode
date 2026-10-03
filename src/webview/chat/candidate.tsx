@@ -238,11 +238,10 @@ function renderCandidateComposer(view: CandidateView): ReactElement {
 }
 
 function renderCandidateFooter(view: CandidateView): ReactElement {
-  const { footer, snapshot, t } = view;
+  const { footer } = view;
   return <footer ref={footer} className="candidate__footer">
     {renderCandidateOperations(view)}
     {renderCandidateComposer(view)}
-    {snapshot.synchronizing && snapshot.text && <p className="candidate__sync" role="status">{t("Synchronizing draft…")}</p>}
   </footer>;
 }
 

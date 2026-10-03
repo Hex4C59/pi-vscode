@@ -249,7 +249,6 @@ export type UiText =
   | "Runtime unavailable"
   | "Use Simulate recovery in the preview toolbar to try again."
   | "No configured model is available. Use Simulate recovery in the preview toolbar."
-  | "Synchronizing draft…"
   | "Conversation handoff: {error}. No conversation switch was made. Retry or browse history."
   | "Message activity"
   | "Tool details"

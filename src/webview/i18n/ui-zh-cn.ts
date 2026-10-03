@@ -254,7 +254,6 @@ export const chineseUi = {
   "Runtime unavailable": "运行时不可用",
   "Use Simulate recovery in the preview toolbar to try again.": "请使用预览工具栏的“模拟恢复”重试。",
   "No configured model is available. Use Simulate recovery in the preview toolbar.": "没有可用的已配置模型。请使用预览工具栏的“模拟恢复”。",
-  "Synchronizing draft…": "正在同步草稿…",
   "Conversation handoff: {error}. No conversation switch was made. Retry or browse history.": "对话交接：{error}。未切换对话，请重试或浏览历史。",
   "Message activity": "消息活动",
   "Tool details": "工具详情",
