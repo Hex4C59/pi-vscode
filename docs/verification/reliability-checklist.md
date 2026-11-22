@@ -1,0 +1,30 @@
+# 可靠性清单
+
+根据变更文件和具体行为选择所有匹配的条目。同一次变更涉及多个条目时，每个用例运行一次即可。下面的来源指向当前实现约束或本地冒烟观察。后续由缺陷促成的条目，要补上事故或 PR 链接。
+
+| 规则 | Diff 触发范围 | 验证方法与预期 | 来源 |
+| --- | --- | --- | --- |
+| R-01 侧栏注册和分发 | `package.json`、`.vscodeignore`、`src/extension.ts`、`scripts/esbuild.mjs`、`media/`，或 `src/chatView.ts` 的资源加载 | 用干净配置安装 VSIX 跑 `E2E-01`。辅助侧栏打开且脚本样式可用。包内含宿主、Webview、媒体和 Pi CLI，不含测试与报告。 | 上次安装包冒烟，`package.json` 的 `viewsContainers.secondarySidebar` |
+| R-02 RPC 分帧和退出 | `src/host/pi/piRpc.ts`，或影响 RPC 类型与传输的依赖变更 | 跑 `RPC-01`、`RPC-02` 和 `RPC-P01`。分段 UTF-8 按 LF 解析，乱序按 ID 匹配，退出使未完成请求失败并带回 stderr。若影响正常回复路径，追加 `E2E-01`。 | `src/host/pi/piRpc.ts` 的 JSONL 解码与进程退出处理 |
+| R-03 停止、重试和发送状态 | `src/agentClient.ts` 的轮次处理、停止或重试，`src/host/pi/piRpc.ts` 的命令链路，或 `src/webview.ts` 的发送控件 | 跑 `SESSION-01`、`SESSION-02` 和 `E2E-02`。等待 `agent_settled` 才恢复发送，`abort` 排在提问被接受之后，停止后模型连接关闭且可继续提问。 | `src/agentClient.ts` 中停止与提问接受的竞争处理 |
+| R-04 侧栏恢复和会话重置 | `src/chatView.ts`、`src/protocol.ts`、`src/agentClient.ts` 的快照或新会话、`src/webview.ts` 的草稿或恢复 | 跑 `SESSION-01` 和 `E2E-03`。收起并重开保留本窗口历史与草稿，新会话清空历史。 | Webview 回收后的快照握手，`src/chatView.ts` 的 `ready` |
+| R-05 选区和工作区边界 | `src/chatView.ts` 的选区、路径或工作目录，`src/extension.ts` 或 `package.json` 的工作区信任 | 跑 `E2E-01` 验证允许的选区和真实文件改动。边界逻辑有改动时，手动在多根工作区选中非 Pi 根目录的代码，确认提示出现且草稿未变。在受限工作区检查 Pi 不启动。 | `src/chatView.ts` 的工作区归属校验，扩展工作区信任声明 |
+| R-06 Markdown 输出 | `src/webview.ts` 的 Markdown、净化或链接，或 `src/chatView.ts` 的内容安全策略 | 跑 `E2E-01` 验证加粗、代码块和远程图片过滤。净化策略有改动时，为受影响的标签或链接增加回归用例，断言页面过滤后的结果。 | Webview 对模型输出应用内容净化 |
+
+选择示例。修改 `src/host/pi/piRpc.ts` 的分帧实现时选 R-02。修改 `src/webview.ts` 的草稿恢复时选 R-04，修改 Markdown 则选 R-06。修改 `package.json` 的侧栏注册或打包脚本时选 R-01。
+
+用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`，`SESSION-01`、`SESSION-02` 在 `tests/integration/agentClient.test.ts`，`E2E-01/02/03` 在 `tests/e2e/sidebar.test.ts`。
+
+## 属性测试
+
+当同一条规则需要对多种输入或事件顺序成立时，用属性测试搜索反例。适合检查编解码往返、输入或状态的不变量、重复操作的幂等性，以及优化实现与参考结果的等价性。上表要求的集成测试和 E2E 仍按对应条目运行。
+
+1. **先写契约。** 从协议、已确认的用户需求或文档约定写出合法输入、必须成立的属性和可观察结果。读实现是为了找测试入口和诊断反例，预期值由契约独立确定。
+2. **把属性写成测试。** 在 `tests/property/` 用 Vitest 和 `fast-check` 编写用例。`npm test` 运行属性测试，也可用 `npm run test:property` 单跑。每条可从 300 次起步，按耗时调整。生成器要主动覆盖业务边界，例如跨块的多字节字符和可控的事件顺序。
+3. **复现并判断失败。** 保存 `seed`、`path`、缩减后的反例和被测版本，用同一用例重放。合法输入违反契约时，把反例补成固定回归用例再修实现。输入超出约定或断言有误时，修正测试并记录依据。通过时也检查断言能否抓住预期错误，例如临时逐块解码 UTF-8，确认分帧用例能发现跨块字符损坏。
+4. **评审属性和证据。** 检查属性的来源、生成器覆盖的边界和预期值的计算方式。受保护的 CI 按门禁文档选用基础分支的基准用例。 [CI 门禁](ci-gate.md#绑定被测提交和验收版本)
+
+| 优先用例 | 生成输入 | 应观察到的结果 |
+| --- | --- | --- |
+| R-02 JSONL 分帧 | 将合法消息编码为 UTF-8 字节，按生成的切点送入生产代码使用的解码与分帧逻辑。覆盖多字节字符中间、LF 前后、单块多帧，以及最后一帧暂缺 LF。 | 每次送入数据后，已收到 LF 的消息按原顺序恰好交付一次，内容与源消息一致。用源消息及其已知的字节结束位置计算预期。 |
+| R-03 正常回复的发送状态 | 生成符合协议的提问接受、`agent_end`、`agent_settled` 与再次发送尝试的顺序。 | 正常回复在 `agent_settled` 前拒绝再次发送，结束后恢复可发送。通过公开状态和 `prompt_result` 验证。 |

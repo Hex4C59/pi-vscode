@@ -1,0 +1,90 @@
+// 本地模型：用预设的 SSE 响应驱动真实 Pi，记录可独立检查的请求与取消。
+import { once } from "node:events";
+import { createServer } from "node:http";
+
+export const originalText = "hello from workspace";
+export const editedText = "edited through Pi";
+export const finalText = "Pi verified";
+export const slowText = "正在流式输出";
+
+type ModelMessage = { role: string; content: string | Array<{ type: string; text?: string }> };
+
+// Pi 可以把一条用户消息送成字符串或多个文本块。
+function textOf(message: ModelMessage) {
+  return typeof message.content === "string"
+    ? message.content
+    : message.content
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("\n");
+}
+
+export async function startFakeModel() {
+  let cancelled = 0;
+  const requests: Array<{ role: string; text: string }> = [];
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const { model, messages } = JSON.parse(raw) as { model: string; messages: ModelMessage[] };
+    const last = messages.at(-1)!;
+    const text = textOf(last);
+    requests.push({ role: last.role, text });
+    res.setHeader("content-type", "text/event-stream");
+    const send = (delta: object, finish_reason: string | null = null) => {
+      res.write(
+        `data: ${JSON.stringify({ id: "chatcmpl-local", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
+      );
+    };
+    send({ role: "assistant" });
+    if (last.role === "user" && text.includes("E2E 慢速回复")) {
+      send({ content: slowText });
+      res.once("close", () => {
+        if (!res.writableEnded) cancelled++;
+      });
+      return;
+    }
+    if (
+      last.role === "user" &&
+      text.includes("E2E 修改文件") &&
+      process.env.PI_E2E_INJECT_FAILURE !== "1"
+    ) {
+      const args = { path: "fixture.txt", edits: [{ oldText: originalText, newText: editedText }] };
+      send({
+        tool_calls: [
+          {
+            index: 0,
+            id: "call_edit",
+            type: "function",
+            function: { name: "edit", arguments: JSON.stringify(args) },
+          },
+        ],
+      });
+      send({}, "tool_calls");
+    } else {
+      const text = process.env.PI_E2E_INJECT_FAILURE === "1" ? "受控失败响应" : finalText;
+      send({
+        content: `**${text}**\n\n\`\`\`txt\n${editedText}\n\`\`\`\n\n![remote](https://example.invalid/pixel.png)`,
+      });
+      send({}, "stop");
+    }
+    res.end("data: [DONE]\n\n");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("本地模型未分配端口");
+  return {
+    url: `http://127.0.0.1:${address.port}/v1`,
+    requests,
+    get cancelled() {
+      return cancelled;
+    },
+    async close() {
+      const closed = new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      server.closeAllConnections();
+      await closed;
+    },
+  };
+}

@@ -1,0 +1,48 @@
+# Pi for VS Code
+
+在 VS Code 的 Secondary Side Bar 里使用 Pi 读代码、修改文件、运行命令。侧栏显示流式 Markdown 回复和可展开的工具输入输出。
+
+## 安装与启动
+
+使用 VS Code 1.106 或更新版本，以及在 VS Code 的 `PATH` 中可用的 Node.js 22.19 或更新版本。在扩展面板选择「从 VSIX 安装」，或者按下面的步骤运行开发版本。
+
+1. 运行 `npm ci`，并在 VS Code 中打开此项目。
+2. 按 F5。启动项会构建扩展并打开 Extension Development Host。
+
+打开一个受信任的工作区，在命令面板运行 `Pi: 打开侧栏`。模型认证沿用 Pi，可在终端运行 `pi` 后用 `/login` 登录，或在 VS Code 启动环境中提供模型 API 密钥。
+
+输入任务后按 Enter 发送，用 Shift+Enter 换行。「＋ 选区」会把编辑器选中的代码加入草稿，「停止」可中止本轮，「新会话」会清空聊天记录和模型上下文。
+
+Pi 默认以工作区第一个文件夹为工作目录，使用已配置的 Pi 模型、工具和扩展。侧栏关闭再打开会恢复本窗口的会话。重载或关闭窗口后，会话会结束。
+
+## 开发验证
+
+- `npm run lint` 用 ESLint 检查源码、测试和构建脚本。扩展源码还会检查漏处理的 Promise，宿主与侧栏的消息入口会检查漏写的分支。
+    - `npm run format:check` 检查排版，`npm run format` 用 Prettier 整理代码、样式和配置文件。命名、导入和注释约定见 `AGENTS.md`。
+- `npm run check` 检查扩展类型。
+- `npm test` 用 Vitest 运行 RPC 和会话集成测试以及 JSONL 分帧属性测试。
+- `npm run test:property` 单跑属性测试。用失败输出中的 `seed` 和 `path` 设置 `FC_SEED` 和 `FC_PATH`，即可重放反例。
+- `npm run test:e2e` 启动真实桌面编辑器和 Pi CLI，由回环地址上的模拟模型提供响应。每条用例单独创建工作区和配置，无需模型账号。用 `-t` 后接用例 ID 或正则可只跑相关路径。
+
+运行桌面用例时，`PI_E2E_EDITOR` 指向桌面程序的可执行文件。`PI_E2E_CLI` 指向同一安装的命令行入口，默认 `code`，用于查询版本和安装 VSIX。以下是 Linux 上的常见 VS Code 路径。VSCodium 用户应换成对应的桌面程序路径，并设置 `PI_E2E_CLI=codium`。
+
+注意 `codium` 命令本身是包装脚本：它设 `ELECTRON_RUN_AS_NODE=1` 走 CLI，把窗口请求转给已运行的实例后立即退出。把它当作 `PI_E2E_EDITOR` 时测试会报「编辑器提前退出 (0)」。当前机器的可用组合是 `PI_E2E_EDITOR=/opt/vscodium-bin/codium` 配 `PI_E2E_CLI=/usr/bin/codium`，包装脚本只用于 CLI 操作。
+
+无图形会话的 Linux 环境可设置 `PI_E2E_OZONE_PLATFORM=headless`，测试会使用 1280×800 的虚拟屏幕。也可通过 `xvfb-run -a npm run test:e2e` 启动测试。X11 环境可设置 `PI_E2E_OZONE_PLATFORM=x11`。
+
+```sh
+PI_E2E_EDITOR=/usr/share/code/code npm run test:e2e
+PI_E2E_EDITOR=/usr/share/code/code npm run test:e2e -- -t 'E2E-01|E2E-03'
+PI_E2E_EDITOR=/usr/share/code/code PI_E2E_OZONE_PLATFORM=headless npm run test:e2e
+```
+
+验证安装包时，先用 `vsce` 打包当前工作区，再指定产物。每条用例都会把 VSIX 装入独立的扩展目录。
+
+```sh
+npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository --out out/pi-vscode-0.0.1.vsix
+PI_E2E_EDITOR=/usr/share/code/code PI_E2E_VSIX=out/pi-vscode-0.0.1.vsix npm run test:e2e
+```
+
+每次运行会打印 `test-results/e2e/<运行目录>/verification.json` 的路径。报告包含 Git SHA、未提交改动标记、环境、用例与步骤结果。VSIX 模式记录包的 SHA-256，工作区 SHA 表示本次验证所在的检出版本。失败步骤的日志与可用截图保存在同一运行目录。用 `PI_E2E_INJECT_FAILURE=1` 配合 `-t E2E-01` 可以检查失败留证。未执行桌面用例时，可用 `npm run test:e2e -- --record-none` 记录 `none`。
+
+按 `docs/verification/reliability-checklist.md` 选择 E2E，用户路径见 `docs/verification/feature-map.md`。Pi 可用 `/skill:verify-pi-vscode` 加载验证流程。

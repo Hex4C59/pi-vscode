@@ -1,0 +1,11 @@
+# 增量索引
+
+| 编号 | Slug | 状态 | 描述 |
+| :--- | :--- | :--- | :--- |
+| 001 | pi-extension-rpc | in-progress | 在侧栏运行第三方 Pi 扩展命令，支持对话框应答和启动超时后的原生终端入口。 |
+
+**下一个可用编号：002**
+
+> 状态取值：planned / in-progress / done / abandoned
+> `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。
+> 新增增量后必须更新本表与本行编号；废弃增量保留行，状态改为 abandoned，编号不复用。

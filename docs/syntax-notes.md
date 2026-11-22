@@ -1,0 +1,205 @@
+语法与接口备忘：源码注释里不讲的术语都记在这，代码里只写「为什么这么写」。
+
+学到新东西就往这里加，别塞回源码。
+
+## 可选链 `?.`
+
+三种写法，对应三种访问方式：
+
+- `a?.b` —— 点访问
+- `a?.[0]` —— 下标访问。必须写成 `?.` 紧跟 `[`，写成 `a?[0]` 是语法错误
+- `a?.()` —— 调用
+
+行为：
+
+- 左边是 `undefined` / `null` 时，整条链**短路**，直接返回 `undefined`，后面的属性根本不会被读取
+- 短路一直延续到链的结尾，所以 `x?.[0]?.uri.fsPath` 里的 `.fsPath` 也不会执行
+- 括号会打断短路：`(x?.[0]).uri` 在 `x` 为空时会抛 TypeError
+- 运算符、函数调用、`??` 都是链的边界
+
+等价的 if 写法：
+
+```ts
+let cwd: string | undefined;
+const folders = vscode.workspace.workspaceFolders;
+if (folders && folders[0]) cwd = folders[0].uri.fsPath;
+```
+
+## 赋值断言 `!`
+
+```ts
+let provider!: SomeProvider;
+```
+
+- 告诉编译器「第一次读它之前一定赋过值」，于是类型里不带 `undefined`
+- 和 `?` 含义正好相反：`?` 说「可能没有」，`!` 说「一定有」
+- 只影响类型检查，不产生任何运行时逻辑
+- 只用在 `let` / `var` / 类字段上，不能用在 `const`
+
+不开断言的话，要么声明成 `| undefined` 再到处写 `?.`，要么多一个转发函数来绕开「先创建回调、后创建对象」的顺序问题。
+
+## try / catch（`src/agentClient.ts` 中的 `start()`）
+
+语义：不是「预防错误」，而是**给错误画出逃跑路线**。`try` 里一旦 `throw`，同块剩下的代码立即作废，控制流跳到 `catch`。
+
+```ts
+try {
+  // 会抛错的代码
+} catch (err) {
+  // 出错才进这里，err 是被抛出的那个值
+} finally {
+  // 出不出错都执行，适合清理临时状态
+}
+```
+
+行为：
+
+- `throw` 是「立即中断当前 try 块」，抛出点之后的语句一行都不执行；`catch` 跑完接着往下执行
+- `catch (err)` 的 `err` 只在 `{}` 内部存在；`catch {}` 不写参数也合法
+- 单纯包裹不会让错误消失，只是把「往上冒」改成「在这里处理」；`catch` 里再 `throw` 就继续冒
+
+能接住什么：
+
+| 写法 | catch 能否接住 |
+|---|---|
+| `throw new Error(...)` | ✅ |
+| `undefined.foo` 这类运行时 TypeError | ✅ |
+| `await somePromise` 被 reject | ✅（await 把 reject 转成 throw） |
+| 没 await 的 Promise 被 reject | ❌ 变成 unhandledRejection |
+| `setTimeout` / 回调里的 throw | ❌ 已经不在 try 的作用域 |
+
+关键点：`await` 把异步结果拉回同步流程，所以 `try` 才能罩住它。
+
+判断该不该写：只看包住的调用会不会因**外部原因**失败（子进程、文件、网络）。内部调用失败就是 bug，不该兜底。
+判断写得对不对：进 `catch` 之后，用户或日志是否知道了发生了什么；`catch {}` 什么都不做就是藏 bug。
+
+## VS Code API
+
+`vscode.workspace.workspaceFolders`
+
+- 当前窗口打开的**工作区根**列表，类型 `readonly WorkspaceFolder[] | undefined`
+- 没打开文件夹 → `undefined`
+- 多根工作区（`*.code-workspace` 或「将文件夹添加到工作区」）→ 多个根
+- 空窗口里把所有文件夹都移除 → `[]`（空数组，不是 `undefined`）
+- 它不扫盘，拿到的不是「文件夹里的子文件夹」
+
+`WorkspaceFolder.uri` 与 `Uri.fsPath`
+
+- `uri` 是 `vscode.Uri`，形如 `file:///home/hex4c59/code/pi-vscode`
+- `fsPath` 把它换成本地路径字符串 `/home/hex4c59/code/pi-vscode`（Windows 上是 `c:\...`）
+- `spawn` 只认字符串路径，所以要 `fsPath`
+
+`ctx.extensionPath`
+
+- 扩展所在目录的绝对路径，就是装着 `package.json` 的那个文件夹
+- F5 调试（`.vscode/launch.json` 带 `--extensionDevelopmentPath=${workspaceFolder}`）→ 项目根
+- 正式安装 → `~/.vscode/extensions/<publisher>.<name>-<version>/`
+- 和 `ctx.extensionUri.fsPath` 等价
+
+`ctx.subscriptions`
+
+- 把 disposable 塞进去，扩展卸载时 VS Code 统一清理
+- 忘了塞进去，命令和 provider 在重载扩展后会重复注册
+
+`vscode.window.createTerminal(options)`
+
+- 用 `shellPath` 指定要运行的程序。`shellArgs` 数组中的每项对应一个参数，即使路径带空格也能作为一个参数传入。`cwd` 指定启动目录，`env` 将传入的环境变量应用到终端进程。
+- `Terminal.show()` 显示终端，`Terminal.dispose()` 关闭终端。`isTransient: true` 让 VS Code 的终端持久化功能在重开窗口时跳过此终端。
+- `src/host/vscode/piTerminal.ts` 将终端加入扩展的 `subscriptions`，在扩展停用时释放。
+
+`PiChatViewProvider.viewType`
+
+- 注册 webview 和 `package.json` 里 `views` 声明之间的对应关系，两边字符串必须一致
+
+## CLI 入口与新进程
+
+- `dist/cli.js` 就是终端里敲 `pi` 命令时跑的那个文件（`package.json` 的 `bin` 字段指向它）
+- 用它启动子进程等价于 `node dist/cli.js`，行为跟敲 `pi` 一样
+- `PiRpc` 以工作区为子进程的当前目录，但 CLI 位于扩展的依赖目录。因此它用绝对路径启动。
+
+## `ChildProcess` 的 `exit` 与 `close`
+
+- `exit` 表示子进程已经退出。此时子进程的 stdout 和 stderr 仍可能有数据。`close` 在子进程结束且 stdio 流关闭后触发，带有退出码或终止信号。
+- `src/host/pi/piRpc.ts` 在 `close` 时用完整的近期 stderr 生成退出诊断，并完成 `waitForExit()`。启动请求的超时有独立的截止时间，诊断使用截止时已经收到的 stderr 和握手期 UI 方法。
+
+## `path.delimiter` 与 `fs.constants.X_OK`
+
+- `path.delimiter` 是 `PATH` 中各目录之间的分隔符。Linux 和 macOS 用 `:`，Windows 用 `;`。
+- `accessSync(file, constants.X_OK)` 用于检查当前进程的执行权限。Windows 上这项检查等价于检查文件是否存在，所以启动器在 Windows 查找 `node.exe`，并在检查权限前确认候选是文件。
+- `src/host/pi/piLauncher.ts` 按宿主 `PATH` 顺序查找 Node，将绝对程序路径与参数数组分别交给 RPC 和终端入口。
+
+## JSONL 和类型收窄
+
+- `src/host/pi/piRpc.ts` 按 LF 拆分 Pi 的 stdout。每个完整的行是一条 JSON 记录，输出块的边界不一定和行尾重合。
+- `request()` 给命令分配 ID，并记录等待的命令名。响应需要同时匹配 ID 和命令名才结算请求。收到同 ID 的其他命令响应时保留等待项。事件独立转交给会话处理。
+- `Extract` 从联合类型中保留满足条件的成员。`Reply<T>` 根据命令名称为不同请求匹配数据类型。
+- `ready` 和 `snapshot` 见 `src/chatView.ts`。侧栏收起时 VS Code 可以回收页面，重新加载后页面先发 `ready`，再用宿主给的 `snapshot` 恢复聊天记录。
+
+## `PassThrough` 与流式 UTF-8 解码
+
+- `PassThrough` 把写入的字节原样交给读取端。`tests/property/piRpc.test.ts` 用它精确控制进入生产解析器的字节块。
+- `readJsonLines()` 调用 `setEncoding("utf8")`，让 Node 保留块末尾尚未收全的字符字节，直到下一块到达。
+
+## `fast-check` 的 `seed` 和 `path`
+
+- `seed` 确定生成输入的顺序，`path` 定位缩减后的输入。`RPC-P01` 和 `T012` 从 `FC_SEED` 和 `FC_PATH` 读取这两个值，重放同一个反例。
+
+## 手动结算的 Promise（`tests/property/agentClient.test.ts`）
+
+```ts
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  let reject: (error: Error) => void = () => {};
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, reject, resolve };
+}
+```
+
+- `new Promise(executor)` 的 executor 在构造时同步执行，所以 `resolve` 和 `reject` 在 `new Promise(...)` 返回时已经赋好值。先给它们赋一个空函数，是为了让类型是确定的函数而不是 `undefined`。
+- 返回的对象让用例决定何时结算。`await` 一个 `deferred().promise` 会把执行权交回用例，用例可以先把状态推进到想观察的位置，再 `resolve()`。
+- 连接结束时必须 `reject` 尚未结算的 Promise。真实 `PiRpc` 在进程退出时也是这样处理等待项的；不这样做，`await` 会永远挂着，测试表现为超时而不是断言失败。
+
+## 侧栏的端口注入（`src/chatView.ts`）
+
+- `PiChatViewProvider` 不再自己 `createPiLauncher`。端口和打开终端的回调都由 `src/extension.ts` 组装后传入，侧栏只负责把页面动作转给会话。
+- `canOpenPiTerminal` 由侧栏在发送 `snapshot` 和 `status` 时按 `startupDiagnostic` 是否存在计算，页面只读这个字段决定按钮显隐。这样侧栏的按钮状态只有一个来源。
+- `open_pi_terminal` 先在宿主侧 `await agent.waitForExit()` 再调终端回调。失败的 RPC 子进程还占着工作目录时启动 Pi，会和它的退出过程抢同一份配置和会话文件。
+
+## pi 事件
+
+- `message_update` 且 `assistantMessageEvent.type === "text_delta"` → 助手文字的增量
+- `agent_settled` → 重试、压缩恢复、排队消息都处理完才会发
+- `extension_error` 是 Pi 的独立事件。Pi 1.5.2 的 RPC 输出包含 `extensionPath` 和 `event`。`src/host/pi/piAgent.ts` 用 `Extract` 选出带来源字段的端口事件类型，保留输出中的字段。
+
+## `AgentPort` 与连接身份
+
+- `AgentPort.open()` 返回一条 `AgentConnection`。`src/host/pi/piAgent.ts` 在每次打开时创建新的 RPC 子进程，通过进程 IO 异步交付事件。
+- `await` 会让出执行权。`src/agentClient.ts` 在等待提问回执后，用 `===` 检查保存的连接对象是否仍是当前连接，然后才发送停止请求。断开时由会话通知页面保留草稿并解除发送锁。
+- `AgentStartupFailure` 提供结构化的失败类型、stderr 和握手期 UI 方法。Pi 适配在 `get_state` 拒绝或发布进程退出事件前交付这些字段。现有 RPC 错误文本依次包含摘要、可选 UI 方法和 stderr，适配器按此顺序提取 stderr。
+
+## 构造调用里的几种写法
+
+`new AgentClient(port, folder?.name, (message) => this.post(message))` 同时传了会话端口、工作区名称和消息回调。
+
+1. `new 类名(实参1, 实参2, 实参3)` —— 构造函数接收三个实参。
+2. `{ cwd, name }` 是对象字面量的**属性简写**，和 `{ cwd: cwd, name: name }` 等价。
+3. `(message) => this.post(message)` —— 箭头函数当参数传递。参数类型由 `AgentClient` 的构造函数签名推断，`this` 仍指向当前的 `PiChatViewProvider`。
+4. `constructor(private readonly port: AgentPort | undefined, ...)` —— **构造器参数属性**。TypeScript 会生成同名字段并用实参赋值。
+
+## TypeScript 悬停提示
+
+- 悬停只显示声明上方紧贴的 `/** ... */`，`//` 注释和文件头注释都不会出现在提示里
+- 提示里的 `(alias)` 表示符号是通过 `import` 引入的，不是错误
+
+## ESLint 的平面配置与类型感知规则
+
+- `eslint.config.mjs` 的 `files` 决定规则应用到哪些文件。一个文件同时匹配多段配置时，ESLint 按顺序合并它们。
+- `projectService` 读取文件所属的 TypeScript 项目配置，为规则提供类型信息。它让 `src/` 的规则识别返回 Promise 的调用，也让侧栏消息入口按联合类型核对 `switch` 分支。
+
+## Electron 的无头屏幕
+
+- `--ozone-platform=headless` 让 Electron 使用虚拟屏幕启动，适用于没有图形会话的 Linux 环境。
+- `--ozone-override-screen-size` 的值按 `宽,高` 写，单位是像素。`tests/e2e/desktop.ts` 在无头模式下设置这个参数，给并排打开的编辑区和侧栏留出空间。

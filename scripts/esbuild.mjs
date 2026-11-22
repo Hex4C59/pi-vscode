@@ -1,0 +1,30 @@
+// 打包：分别生成扩展宿主和 webview 的脚本，Pi CLI 随 npm 依赖分发。
+import * as esbuild from "esbuild";
+
+const shared = {
+  bundle: true,
+  sourcemap: true,
+  logLevel: "info",
+};
+const host = {
+  ...shared,
+  entryPoints: ["src/extension.ts"],
+  format: "cjs",
+  platform: "node",
+  target: "node22",
+  external: ["vscode"],
+  outfile: "out/extension.js",
+};
+const webview = {
+  ...shared,
+  entryPoints: ["src/webview.ts"],
+  target: "es2022",
+  outfile: "out/chat.js",
+};
+
+if (process.argv.includes("--watch")) {
+  const contexts = await Promise.all([esbuild.context(host), esbuild.context(webview)]);
+  await Promise.all(contexts.map((ctx) => ctx.watch()));
+} else {
+  await Promise.all([esbuild.build(host), esbuild.build(webview)]);
+}

@@ -1,0 +1,240 @@
+/* 侧栏样式：沿用 VS Code 主题，输入区固定在会话下方。 */
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  display: grid;
+  /* 头部、记录、请求、启动诊断、输入区。诊断默认 hidden，不占行高。 */
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  color: var(--vscode-foreground);
+  background: var(--vscode-sideBar-background);
+}
+button,
+input,
+textarea {
+  font: inherit;
+}
+button {
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.quiet {
+  background: transparent;
+  color: var(--vscode-foreground);
+}
+button.quiet:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+.toolbar,
+.actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.toolbar {
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+.workspace,
+.model {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workspace {
+  color: var(--vscode-descriptionForeground);
+}
+.toolbar button,
+.actions button {
+  flex-shrink: 0;
+}
+.actions .model {
+  flex-shrink: 1;
+  margin-right: auto;
+  min-width: 0;
+}
+#conversation {
+  overflow: auto;
+  padding: 8px 12px 16px;
+  overscroll-behavior: contain;
+}
+#empty {
+  padding: 24px 0 12px;
+  color: var(--vscode-descriptionForeground);
+}
+#empty h1 {
+  font-size: 1.12em;
+  color: var(--vscode-foreground);
+}
+.entry,
+.tool {
+  margin: 8px 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.entry {
+  padding: 6px 9px;
+}
+.speaker {
+  font-weight: 600;
+  margin-bottom: 5px;
+}
+.user {
+  border-radius: 6px;
+  background: var(--vscode-editorWidget-background);
+}
+.user,
+.notice,
+.error,
+#status,
+#dialog-title,
+#dialog-fields p {
+  white-space: pre-wrap;
+}
+.notice,
+#status {
+  color: var(--vscode-descriptionForeground);
+}
+.error,
+.badge[data-status="error"] {
+  color: var(--vscode-errorForeground);
+}
+.assistant h1,
+.assistant h2,
+.assistant h3 {
+  font-size: 1.14em;
+}
+.assistant :is(p, ul, ol, pre, blockquote, table):first-child {
+  margin-top: 0;
+}
+.assistant :is(p, ul, ol, pre, blockquote, table):last-child {
+  margin-bottom: 0;
+}
+.assistant :is(ul, ol) {
+  padding-inline-start: 1.45em;
+}
+.assistant blockquote {
+  margin-inline: 0;
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--vscode-focusBorder);
+}
+a {
+  color: var(--vscode-textLink-foreground);
+}
+pre,
+code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  background: var(--vscode-textCodeBlock-background);
+}
+code {
+  padding: 1px 3px;
+}
+pre {
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 8px;
+  border-radius: 4px;
+  tab-size: 4;
+}
+pre code {
+  padding: 0;
+}
+.tool {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+.tool summary {
+  cursor: pointer;
+}
+.badge {
+  float: right;
+  color: var(--vscode-descriptionForeground);
+}
+.tool pre {
+  max-height: 240px;
+}
+.composer,
+.interaction {
+  padding: 8px 10px;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+#status {
+  max-height: 6em;
+  overflow: auto;
+  margin-bottom: 5px;
+}
+textarea,
+input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 4px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+textarea {
+  display: block;
+  resize: vertical;
+  min-height: 3.6em;
+  max-height: 26vh;
+}
+.actions,
+#dialog-fields {
+  margin-top: 6px;
+}
+.interaction {
+  max-height: 38vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.diagnostic {
+  max-height: 38vh;
+  overflow: auto;
+  padding: 8px 10px;
+  border-top: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-inputValidation-errorBackground, transparent);
+}
+.diagnostic-kind {
+  display: block;
+  color: var(--vscode-errorForeground);
+}
+.diagnostic-methods {
+  margin: 4px 0 0;
+  color: var(--vscode-descriptionForeground);
+}
+.diagnostic-stderr {
+  margin-top: 4px;
+  max-height: 16vh;
+  white-space: pre-wrap;
+}
+#dialog-fields button {
+  margin: 3px 4px 0 0;
+}
+#dialog-fields p {
+  margin: 0 0 4px;
+}

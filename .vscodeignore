@@ -1,0 +1,21 @@
+# VSIX 只收录运行扩展所需的文件和生产依赖。
+.git/**
+.vscode/**
+.vscode-test/**
+.agents/**
+.env*
+**/*.vsix
+out/*.map
+src/**
+tests/**
+test-results/**
+vitest.config.mts
+tsconfig.test.json
+scripts/**
+docs/**
+AGENTS.md
+.prettierignore
+eslint.config.mjs
+prettier.config.mjs
+tsconfig.json
+package-lock.json

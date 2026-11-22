@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 系统图：展示侧栏、扩展宿主与 Pi 子进程的调用和消息方向。 -->
+<mxfile host="app.diagrams.net">
+  <diagram id="system-overview" name="系统概览">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="888" pageHeight="502" background="#f8fafc">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="background" style="rounded=0;fillColor=#f8fafc;strokeColor=none;locked=1;connectable=0;movable=0;resizable=0;selectable=0;" vertex="1" parent="1">
+          <mxGeometry x="0" y="0" width="888" height="502" as="geometry"/>
+        </mxCell>
+        <mxCell id="host" value="VS Code 扩展宿主" style="rounded=1;arcSize=8;fillColor=#edf5ff;strokeColor=#b0c5dc;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#25486b;fontSize=15;fontStyle=1;align=right;verticalAlign=top;spacingRight=18;spacingTop=10;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="20" y="146" width="848" height="140" as="geometry"/>
+        </mxCell>
+        <mxCell id="workbench" value="VS Code 工作台" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#8ea2b8;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
+          <mxGeometry x="40" y="30" width="166" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="workbench-detail" value="命令与视图" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="workbench">
+          <mxGeometry x="0" y="32" width="166" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="webview" value="侧栏 webview" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#8ea2b8;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
+          <mxGeometry x="236" y="30" width="188" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="webview-detail" value="输入、草稿与渲染" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="webview">
+          <mxGeometry x="0" y="32" width="188" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="activate" value="activate" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7b9fc7;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
+          <mxGeometry x="40" y="199" width="166" height="63" as="geometry"/>
+        </mxCell>
+        <mxCell id="activate-detail" value="注册命令与视图" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="activate">
+          <mxGeometry x="0" y="32" width="166" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="provider" value="PiChatViewProvider" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7b9fc7;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
+          <mxGeometry x="236" y="199" width="188" height="63" as="geometry"/>
+        </mxCell>
+        <mxCell id="provider-detail" value="接入 VS Code API" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="provider">
+          <mxGeometry x="0" y="32" width="188" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent" value="AgentClient" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7b9fc7;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
+          <mxGeometry x="454" y="199" width="168" height="63" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent-detail" value="侧栏记录与会话阶段" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="agent">
+          <mxGeometry x="0" y="32" width="168" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="rpc" value="PiRpc" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7b9fc7;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
+          <mxGeometry x="652" y="199" width="196" height="63" as="geometry"/>
+        </mxCell>
+        <mxCell id="rpc-detail" value="子进程与请求配对" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="rpc">
+          <mxGeometry x="0" y="32" width="196" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="pi" value="Pi CLI 子进程" style="rounded=1;arcSize=14;fillColor=#f4f0ff;strokeColor=#9677c0;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#362351;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=14;" vertex="1" parent="1">
+          <mxGeometry x="347" y="390" width="194" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="pi-detail" value="--mode rpc --no-session" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#594570;fontSize=13;connectable=0;" vertex="1" parent="pi">
+          <mxGeometry x="0" y="37" width="194" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="files" value="工作区文件" style="rounded=1;arcSize=14;fillColor=#eaf7f4;strokeColor=#69a497;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#16443d;fontSize=16;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="390" width="178" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="model" value="模型服务" style="rounded=1;arcSize=14;fillColor=#eaf7f4;strokeColor=#69a497;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#16443d;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=14;" vertex="1" parent="1">
+          <mxGeometry x="670" y="390" width="178" height="72" as="geometry"/>
+        </mxCell>
+        <mxCell id="model-detail" value="通过 Pi 配置与认证" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#35675e;fontSize=13;connectable=0;" vertex="1" parent="model">
+          <mxGeometry x="0" y="37" width="178" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="workbench-activate" value="激活扩展" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.5;strokeColor=#466784;endArrow=block;endSize=8;endFill=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#223a50;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="workbench" target="activate">
+          <mxGeometry x="-0.48" relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="webview-provider" value="postMessage" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.5;strokeColor=#466784;startArrow=block;startSize=8;startFill=1;endArrow=block;endSize=8;endFill=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#223a50;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="webview" target="provider">
+          <mxGeometry x="-0.48" relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="activate-provider" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.5;strokeColor=#466784;endArrow=block;endSize=8;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="activate" target="provider">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="provider-agent" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.5;strokeColor=#466784;endArrow=block;endSize=8;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="provider" target="agent">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="agent-rpc" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.5;strokeColor=#466784;endArrow=block;endSize=8;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="agent" target="rpc">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="rpc-pi" value="JSONL · stdin 命令与答复 / stdout 响应与事件" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.5;strokeColor=#466784;startArrow=block;startSize=8;startFill=1;endArrow=block;endSize=8;endFill=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#223a50;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="rpc" target="pi">
+          <mxGeometry x="0" y="-14" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="750" y="333"/>
+              <mxPoint x="444" y="333"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pi-files" value="工具读写" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.5;strokeColor=#466784;endArrow=block;endSize=8;endFill=1;exitX=0;exitY=0.5;entryX=1;entryY=0.5;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#223a50;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="pi" target="files">
+          <mxGeometry x="0" y="-14" relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="pi-model" value="模型请求与响应" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.5;strokeColor=#466784;startArrow=block;startSize=8;startFill=1;endArrow=block;endSize=8;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#223a50;labelBackgroundColor=#f8fafc;" edge="1" parent="1" source="pi" target="model">
+          <mxGeometry x="0" y="14" relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

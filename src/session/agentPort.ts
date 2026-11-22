@@ -1,0 +1,96 @@
+// 会话连接契约：用普通数据描述操作和事件，由宿主接入 Pi。
+
+/** 提供方和模型 ID 共同标识一个模型。 */
+export interface AgentModel {
+  provider: string;
+  id: string;
+}
+
+/** 会话握手和状态更新时可用的模型信息。 */
+export interface AgentState {
+  model?: AgentModel;
+}
+
+/** 命令及其所属资源的来源，由运行时发现并提供。 */
+export interface AgentCommand {
+  name: string;
+  description?: string;
+  source: "extension" | "prompt" | "skill";
+  sourceInfo: {
+    path: string;
+    source: string;
+    scope: "user" | "project" | "temporary";
+    origin: "package" | "top-level";
+  };
+}
+
+/** 提问的接受结果，轮次是否结束由事件单独报告。 */
+export type PromptDisposition = "handled" | "started" | "queued";
+
+/** 会话消费的扩展界面请求，只有对话框需要应答。 */
+export type AgentUiRequest = { id: string } & (
+  | { method: "select"; title: string; options: string[] }
+  | { method: "confirm"; title: string; message: string }
+  | { method: "input"; title: string; placeholder?: string }
+  | { method: "editor"; title: string; prefill?: string }
+  | { method: "notify"; message: string; level?: "info" | "warning" | "error" }
+  | { method: "set_editor_text"; text: string }
+);
+
+/** 握手失败时保留原因、进程输出和已收到的界面方法。 */
+export interface AgentStartupFailure {
+  kind: "timeout" | "process_exit";
+  stderr: string;
+  uiMethods: string[];
+}
+
+/** 当前连接交付的会话变化、输出、扩展交互和进程事件。 */
+export type AgentEvent =
+  | { type: "state"; state: AgentState }
+  | { type: "agent_start" }
+  | { type: "agent_settled"; aborted: boolean }
+  | { type: "assistant_delta"; text: string }
+  | { type: "assistant_end"; text: string; error?: string }
+  | { type: "tool_start"; callId: string; name: string; input: string }
+  | { type: "tool_update"; callId: string; output: string }
+  | { type: "tool_end"; callId: string; output: string; isError: boolean }
+  | { type: "extension_ui_request"; request: AgentUiRequest }
+  | { type: "extension_error"; error: string; extensionPath: string; event?: string }
+  | { type: "startup_failed"; failure: AgentStartupFailure }
+  | { type: "process_exit"; message: string };
+
+/** 单次连接上的命令与释放操作。 */
+export interface AgentConnection {
+  /** 等待会话就绪并读取当前状态。 */
+  getState(): Promise<AgentState>;
+
+  /** 查询当前会话发现的命令及其来源。 */
+  listCommands(): Promise<AgentCommand[]>;
+
+  /** 提交提问并等待运行时报告接受结果。 */
+  submitPrompt(text: string): Promise<PromptDisposition>;
+
+  /** 请求停止当前轮次并等待确认。 */
+  stop(): Promise<void>;
+
+  /** 新建会话并报告切换是否取消。 */
+  newSession(): Promise<{ cancelled: boolean }>;
+
+  /** 查询当前可选的模型。 */
+  listModels(): Promise<AgentModel[]>;
+
+  /** 选择模型并返回运行时确认的模型。 */
+  setModel(model: AgentModel): Promise<AgentModel>;
+
+  /** 用原请求 ID 直接发送应答，null 表示取消。 */
+  answerDialog(id: string, value: string | boolean | null): void;
+
+  /** 释放连接，子进程退出后完成。 */
+  dispose(): Promise<void>;
+}
+
+/** 按组装时指定的工作目录和参数创建连接。 */
+export interface AgentPort {
+  /** 为本次连接注册事件监听并打开连接。 */
+  open(onEvent: (event: AgentEvent) => void): AgentConnection;
+}

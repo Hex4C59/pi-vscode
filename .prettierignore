@@ -1,0 +1,10 @@
+# 格式化手写代码、样式和配置，文档与共用技能各自排版。
+.agents/
+*.md
+
+# 这些文件由依赖安装、构建或测试生成。
+node_modules/
+out/
+.vscode-test/
+test-results/
+package-lock.json
