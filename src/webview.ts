@@ -35,6 +35,7 @@ const stop = element<HTMLButtonElement>("stop");
 const connect = element<HTMLButtonElement>("connect");
 const openTerminal = element<HTMLButtonElement>("open-terminal");
 const model = element<HTMLButtonElement>("model");
+const command = element<HTMLButtonElement>("command");
 const newSession = element<HTMLButtonElement>("new-session");
 const attach = element<HTMLButtonElement>("attach");
 const workspace = element("workspace");
@@ -71,6 +72,7 @@ function updateControls() {
   model.textContent = current.model ?? "选择模型";
   model.title = current.model ?? "选择模型";
   model.disabled = !idle;
+  command.disabled = !idle;
   newSession.disabled = !idle;
   attach.disabled = !current.workspace;
   connect.hidden = current.phase !== "offline" || !current.workspace;
@@ -268,6 +270,7 @@ composer.onsubmit = (event) => {
   vscode.postMessage({ type: "prompt", text: pendingText });
 };
 attach.onclick = () => vscode.postMessage({ type: "attach_selection" });
+command.onclick = () => vscode.postMessage({ type: "pick_command" });
 model.onclick = () => vscode.postMessage({ type: "pick_model" });
 newSession.onclick = () => vscode.postMessage({ type: "new_session" });
 stop.onclick = () => vscode.postMessage({ type: "stop" });

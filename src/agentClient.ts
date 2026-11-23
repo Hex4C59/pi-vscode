@@ -1,6 +1,7 @@
 // 会话：把连接状态、聊天内容和工具输出整理给侧栏。
 import type { ChatEntry, ChatStatus, Dialog, HostToWebview } from "./protocol";
 import type {
+  AgentCommand,
   AgentConnection,
   AgentEvent,
   AgentModel,
@@ -143,6 +144,23 @@ export class AgentClient {
       if (!model || this.connection !== connection) return;
       const { provider, id } = await connection.setModel(model);
       if (this.connection === connection) this.status.model = `${provider}/${id}`;
+    });
+  }
+
+  /** 命令选择只列出 Pi 判为扩展来源的命令，选中后把调用写进草稿。 */
+  async pickCommand(pick: (commands: AgentCommand[]) => Promise<AgentCommand | undefined>) {
+    await this.whileIdle(async (connection) => {
+      const commands = (await connection.listCommands()).filter(
+        ({ source }) => source === "extension",
+      );
+      if (this.connection !== connection) return;
+      if (!commands.length) {
+        this.addText("notice", "Pi 没有发现可用的扩展命令。");
+        return;
+      }
+      const command = await pick(commands);
+      if (!command || this.connection !== connection) return;
+      this.emit({ type: "draft", text: `/${command.name}` });
     });
   }
 

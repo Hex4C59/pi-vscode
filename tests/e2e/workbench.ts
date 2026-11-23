@@ -130,6 +130,24 @@ export function workbench(cdp: Cdp, page: string) {
     );
   }
 
+  /** 选择框是否已经打开，用来确认侧栏按钮把选择器弹了出来。 */
+  function quickPickOpen() {
+    return main<boolean>(`document.querySelector('${quickInput}')?.checkVisibility() ?? false`);
+  }
+
+  /** 在已经打开的选择框里输入筛选词。 */
+  async function filterQuickPick(text: string) {
+    const input = await until("选择框的输入行", () =>
+      main<{ x: number; y: number } | undefined>(`(() => {
+        const box = document.querySelector('${quickInput} .quick-input-box input')?.getBoundingClientRect();
+        if (!box) return;
+        return { x: box.x + 20, y: box.y + box.height / 2 };
+      })()`),
+    );
+    await mouse(input.x, input.y);
+    await cdp.command("Input.insertText", { text }, page);
+  }
+
   /** 读取当前 Quick Pick 每一行的 label、description 和来源 detail。 */
   function quickPickItems() {
     return main<QuickPickItem[]>(`[...document.querySelectorAll('${quickInput} .monaco-list-row')]
@@ -235,6 +253,8 @@ export function workbench(cdp: Cdp, page: string) {
     view,
     showSidebar,
     waitForModel,
+    quickPickOpen,
+    filterQuickPick,
     quickPickItems,
     selectQuickPick,
     openQuickPick,

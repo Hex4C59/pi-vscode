@@ -49,6 +49,7 @@ export type WebviewToHost =
         | "stop"
         | "new_session"
         | "pick_model"
+        | "pick_command"
         | "attach_selection"
         | "open_pi_terminal";
     }

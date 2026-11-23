@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { editedText, finalText, originalText, slowText } from "../fixtures/fake-model-server";
 import { piVersion } from "../fixtures/piVersion";
+import { projectCommand, projectCommandDescription } from "../fixtures/pi-extension-rpc/project";
 import {
   startupCommand,
   startupCommandResult,
@@ -212,6 +213,67 @@ scenario(
 
 const runCli = promisify(execFile);
 const startupRecordFile = "startup.jsonl";
+
+// AC-01 两条用例用同一份工作区内容和同一个项目扩展，只换 Pi 的项目信任配置。
+// 断言只针对项目命令的名称，选择器里还有 Pi 1.6.0 自带的 llama、mcp。
+for (const { id, trust, name, expected } of [
+  {
+    id: "AC-01-trusted",
+    trust: "always",
+    name: "信任项目时命令选择器只有一条项目命令",
+    expected: 1,
+  },
+  {
+    id: "AC-01-untrusted",
+    trust: "never",
+    name: "拒绝信任时命令选择器没有项目命令",
+    expected: 0,
+  },
+]) {
+  scenario(
+    id,
+    name,
+    async ({ ui, desktop, directory, artifacts, step }) => {
+      const items = await step("打开命令选择器并按项目命令名筛选", async () => {
+        await ui.click("#command");
+        await until("命令选择器已打开", ui.quickPickOpen);
+        await ui.filterQuickPick(projectCommand);
+        await until(
+          "筛选出结果行",
+          async () => !expected || (await ui.quickPickItems()).length > 0,
+        );
+        artifacts.push(await desktop.screenshot(directory, "commands.png"));
+        return ui.quickPickItems();
+      });
+      await step("核对项目命令的条目数、描述和来源", async () => {
+        await writeFile(join(directory, "commands.json"), JSON.stringify(items, null, 2));
+        artifacts.push("commands.json");
+        const matched = items.filter((item) => item.label === projectCommand);
+        expect(matched, JSON.stringify(items)).toHaveLength(expected);
+        if (expected)
+          expect(matched[0]).toEqual({
+            label: projectCommand,
+            description: projectCommandDescription,
+            detail: "项目",
+          });
+      });
+    },
+    {
+      desktop: () => ({
+        async prepare({ workspace, agentDir }) {
+          const extensions = join(workspace, ".pi", "extensions");
+          const settingsPath = join(agentDir, "settings.json");
+          const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+          await mkdir(extensions, { recursive: true });
+          await Promise.all([
+            copyFile("tests/fixtures/pi-extension-rpc/project.ts", join(extensions, "project.ts")),
+            writeFile(settingsPath, JSON.stringify({ ...settings, defaultProjectTrust: trust })),
+          ]);
+        },
+      }),
+    },
+  );
+}
 
 // 两种情况下 Pi 都发出 confirm，只有 session_start 返回后才读取 stdin。
 // 保活时握手等到超时，无活跃句柄时 Pi 自行退出 0。

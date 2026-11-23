@@ -111,7 +111,7 @@ T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/hos
 
 **Wave 17 — 命令发现与信任**
 
-- [ ] **T038** 新增桌面用例 AC-01。在同一 VS Code 受信任的临时工作区加载 T028，分别用干净的 Pi 配置 `defaultProjectTrust: "always"` 与 `"never"` 启动。打开命令选择器，按名称筛出与 T028 声明值一致的条目：信任时恰好一条，其描述和项目来源与声明一致；拒绝信任时该名称的条目数为零。注意 Pi 1.6.0 内置 `llama`、`mcp` 两条 `source: "extension"` 命令，断言只针对 T028 的名称，不要断言选择器总条目数。先运行确认失败，贴出失败输出 · `tests/e2e/sidebar.test.ts`
+- [x] **T038** 新增桌面用例 AC-01。在同一 VS Code 受信任的临时工作区加载 T028，分别用干净的 Pi 配置 `defaultProjectTrust: "always"` 与 `"never"` 启动。打开命令选择器，按名称筛出与 T028 声明值一致的条目：信任时恰好一条，其描述和项目来源与声明一致；拒绝信任时该名称的条目数为零。注意 Pi 1.6.0 内置 `llama`、`mcp` 两条 `source: "extension"` 命令，断言只针对 T028 的名称，不要断言选择器总条目数。先运行确认失败，贴出失败输出 · `tests/e2e/sidebar.test.ts`
 
 **Wave 18 — 四种对话框重复提交**
 
@@ -129,17 +129,17 @@ T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/hos
 
 **Wave 21 — 命令入口与目录读取**
 
-- [ ] **T042** [P] 在消息契约声明打开扩展命令选择器的动作，沿用现有草稿和提问消息 · `src/protocol.ts`
-- [ ] **T043** [P] 在空闲连接调用 `listCommands()`，从 `get_commands` 结果筛出 `source` 为 `extension` 的条目，保留名称、描述和来源。选择结果交回发起者时复核连接，处理外部 RPC 拒绝 · `src/agentClient.ts`
+- [x] **T042** [P] 在消息契约声明打开扩展命令选择器的动作，沿用现有草稿和提问消息 · `src/protocol.ts`
+- [x] **T043** [P] 在空闲连接调用 `listCommands()`，从 `get_commands` 结果筛出 `source` 为 `extension` 的条目，保留名称、描述和来源。选择结果交回发起者时复核连接，处理外部 RPC 拒绝 · `src/agentClient.ts`
 
 **Wave 22 — 命令选择与待答所有权**
 
-- [ ] **T044** [P] 增加侧栏命令按钮的 HTML 和宿主动作，用 Quick Pick 展示 T043 的名称、描述和来源。选择只把 `/名称` 填入当前侧栏草稿，校验发起页面仍有效 · `src/chatView.ts`
-- [ ] **T045** [P] 用当前连接和请求 ID 管理待答提示。领取后独立于 `prompt` 结算发送原 ID 的 `value`、`confirmed` 或取消。连接失效清表，接续快照只保留有效请求 · `src/agentClient.ts`
+- [x] **T044** [P] 增加侧栏命令按钮的 HTML 和宿主动作，用 Quick Pick 展示 T043 的名称、描述和来源。选择只把 `/名称` 填入当前侧栏草稿，校验发起页面仍有效 · `src/chatView.ts`
+- [x] **T045** [P] 用当前连接和请求 ID 管理待答提示。领取后独立于 `prompt` 结算发送原 ID 的 `value`、`confirmed` 或取消。连接失效清表，接续快照只保留有效请求 · `src/agentClient.ts`
 
 **Wave 23 — 页面点击与命令错误**
 
-- [ ] **T046** [P] 在空闲时启用 T044 的按钮并发送 T042 的动作，沿用现有按 Enter 提问和草稿确认机制 · `src/webview.ts`
+- [x] **T046** [P] 在空闲时启用 T044 的按钮并发送 T042 的动作，沿用现有按 Enter 提问和草稿确认机制 · `src/webview.ts`
 - [ ] **T047** [P] 将 Pi 的 `extension_error` 映射到侧栏纯文本错误记录，保留 Pi 文本及来源。`handled` 且无活跃轮次时恢复可提问，独立处理错误事件和 `prompt` 确认 · `src/agentClient.ts`
 
 **Checkpoint** 跑 T036、T037 和 `npm run test:e2e -- -t 'AC-01|AC-02|AC-04|AC-06'`。各用例独立通过，检查 Pi 输入帧记录和工作台通知证据。

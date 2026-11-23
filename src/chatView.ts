@@ -2,8 +2,15 @@
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { AgentClient } from "./agentClient";
-import type { AgentPort } from "./session/agentPort";
+import type { AgentCommand, AgentPort } from "./session/agentPort";
 import type { HostToWebview, WebviewToHost } from "./protocol";
+
+// 命令列表里只写来源，不把 Pi 的 scope 原词直接漏到界面上。
+const commandScopeText: Record<AgentCommand["sourceInfo"]["scope"], string> = {
+  user: "用户",
+  project: "项目",
+  temporary: "临时",
+};
 
 /** VS Code 隐藏侧栏时可以销毁页面，会话仍由扩展宿主保留。 */
 export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
@@ -76,6 +83,7 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
     <textarea id="prompt" rows="3" aria-label="提问内容" placeholder="描述你的任务…"></textarea>
     <div class="actions">
       <button id="attach" class="quiet" type="button" title="将当前编辑器中的选区加入草稿">＋ 选区</button>
+      <button id="command" class="quiet" type="button" title="选择 Pi 扩展命令并填入草稿" disabled>＋ 命令</button>
       <button id="model" class="quiet model" type="button" disabled>选择模型</button>
       <button id="connect" type="button" hidden>重连</button>
       <button id="open-terminal" class="quiet" type="button" hidden>在 Pi 终端中打开</button>
@@ -123,6 +131,21 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
             matchOnDescription: true,
           });
           return item?.model;
+        });
+        break;
+      case "pick_command":
+        void this.agent.pickCommand(async (commands) => {
+          const items = commands.map((command) => ({
+            label: command.name,
+            description: command.description,
+            detail: commandScopeText[command.sourceInfo.scope],
+            command,
+          }));
+          const item = await vscode.window.showQuickPick(items, {
+            placeHolder: "选择 Pi 的扩展命令",
+            matchOnDescription: true,
+          });
+          return item?.command;
         });
         break;
       case "attach_selection":
