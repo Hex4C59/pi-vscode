@@ -1,6 +1,6 @@
 # 功能地图
 
-每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/sidebar.test.ts`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
+每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/sidebar.test.ts` 和 `tests/e2e/session.test.ts`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
 
 ## E2E-01 在辅助侧栏发送选区并修改文件
 
@@ -67,3 +67,54 @@
 | 从「＋ 命令」选出 `fixture-error-command` 并提交 | `#command`、`.entry.error` | 错误条目包含 `AC-06 预设失败文本 <fixture-error>` 和来源行 |
 | 紧接着输入一条普通提问 | `#prompt`、`prompt_result`、本地模型请求 | 提问被接受，模型收到原文；从提交失败命令到此刻，工作台新增的 error 级通知为 0 |
 
+## E2E-04 窗口重载恢复会话
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 发送一轮提问，等待回复 | `#prompt`、`#session` | 侧栏显示会话标题或「未命名会话」，`#session` 带当前 `data-session-id` |
+| 运行 `Developer: Reload Window` 后重新打开侧栏 | Secondary Side Bar、`#entries`、`#session` | 会话 ID 不变，历史与重载前一致，Pi 的 `sessionFile` 仍指向原文件，目录里的会话文件数不变 |
+| 新建会话后不发消息就重载 | `#new-session`、`#session` | 重载后仍是这条空会话的 ID，历史为空；再发送提问写入它自己的文件，不接到旧会话 |
+
+## E2E-05 新建后从选择器恢复旧会话
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 在会话 A 发一条消息后点击「＋ 新会话」 | `#new-session`、`#entries` | 会话 ID 改变、历史清空 |
+| 点击会话标题打开选择器 | `#session`、Quick Pick | A 以首条消息或名称出现；选中后 ID、历史和 Pi 的 `sessionFile` 回到 A |
+| 在恢复的会话继续提问 | `#prompt` | 新内容写入 A 的会话文件，不新建文件 |
+
+## E2E-06 切换会话后写入目标文件
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 准备 A、B 两条历史不同的会话 | `#new-session`、`#prompt` | 当前停留在 B，侧栏只显示 B 的文本 |
+| 从选择器切到 A | `#session`、Quick Pick | 标题、会话 ID 和记录都变成 A，B 的文本不出现 |
+| 切换后发送提问 | `#prompt` | A 的会话文件更新，B 的文件内容不变 |
+
+## E2E-07 扩展取消切换时保留当前会话
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 加载在 `session_before_switch` 里取消 `resume` 的扩展，从 B 选择 A | `#session`、Quick Pick、测试扩展标记文件 | 侧栏仍是 B 的标题、ID 和历史，Pi 的 `sessionFile` 未变；工作台没有新增未处理异常通知 |
+| 继续发送提问 | `#prompt` | 内容写入 B 的会话文件 |
+
+## E2E-08 改名同步三处
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 点击「改名」，输入新名称并提交 | `#rename-session`、输入框 | 侧栏标题、选择器 label 和会话文件里的 `session_info` 都是新名称，会话 ID 与文件不变 |
+| 再次打开改名，取消或提交空白 | `#rename-session`、输入框 | 标题、选择器与会话文件都不变 |
+
+## E2E-09 Pi 扩展命令切换后跟随
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 加载注册切换命令的扩展，在 B 中运行该命令 | `#command`、Quick Pick、`#session` | 命令结算后侧栏标题、ID 和历史变成命令切到的 A |
+| 继续发送提问 | `#prompt` | 内容写入 A 的会话文件 |
+
+## E2E-11 原会话文件缺失时给出说明
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 记下会话文件路径，删除该文件后重载窗口 | `#session`、`.entry.notice` | 侧栏接续最近的可读会话，出现「原会话文件不可用」的说明；会话 ID 与 Pi 的 `get_state` 一致 |
+| 继续发送提问 | `#prompt` | 内容写入新会话文件，工作台没有新增未处理异常通知 |

@@ -117,6 +117,38 @@ try {
 - `src/host/pi/piLauncher.ts` 读随包清单取 `bin.pi`，包内目录调整时不用改代码；以绝对路径启动等价于敲 `pi`
 - `PiRpc` 以工作区为子进程的当前目录，但 CLI 位于扩展的依赖目录。因此它用绝对路径启动。
 
+## `--continue`、`--session` 与 `--session-id`
+
+- 三个参数都在启动时决定这次 Pi 进程接哪一条会话，侧栏用 `SessionTarget` 的三种 `kind` 对应它们。
+- `--continue`：接续当前工作目录最近修改的会话；第一次在一个工作区启动、还没有记录时用它。
+- `--session <path|id>`：按文件路径或完整/部分会话 ID 打开；`src/host/pi/piLauncher.ts` 只传绝对路径，避开子进程 `cwd` 与宿主不同导致的解析差异。
+- `--session-id <id>`：在当前目录使用该 ID 的既有会话，文件还不存在时创建它。新建会话后第一条消息落盘前就重载，靠它保住同一个会话，而不是误接上一条有内容的会话。
+- 记住的文件已被删除时，启动器回退到 `--continue`；由 `src/session/chatSession.ts` 在连接后发现 `sessionFile` 不一致，补一条「原会话文件不可用」的通知。
+
+## `SessionManager.list` 与会话目录
+
+- Pi 的会话目录按工作目录分组，路径由 `PI_CODING_AGENT_SESSION_DIR`、`SettingsManager.getSessionDir()` 和默认目录依次决定；相对路径按 Pi 的工作目录解析。
+- `SessionManager.list(cwd, sessionDir?)` 返回该工作目录的 `SessionInfo`（名称、首条消息、修改时间等），排序和旧格式迁移由 SDK 负责；直接解析 JSONL 等于重写这些逻辑。
+- 宿主只在需要列会话时用到 SDK，所以 `src/host/pi/piSessionHistory.ts` 用 `await import("@earendil-works/pi-coding-agent")` 动态引入；esbuild 把它列为 external，否则打成 CJS 后 SDK 内部的 `import.meta.url` 会变成空值，扩展激活时报路径错误。
+
+## 活跃分支回溯（`get_entries` 与 `leafId`）
+
+- `get_entries` 返回整棵会话树的条目追加顺序和当前叶子 `leafId`。每个条目有 `id` 与 `parentId`，从 `leafId` 沿 `parentId` 走到根、再反转，就是当前分支。
+- `src/session/transcript.ts` 只顺着这条链折叠记录；其他分支的条目保留在树里，但不进侧栏。
+- `get_messages` 返回的是当前模型上下文，压缩后旧消息会被摘要取代，所以它不适合当侧栏历史。
+
+## `session_before_switch`
+
+- Pi 扩展在切换会话前收到这个事件：`reason` 为 `"new"` 或 `"resume"`，`resume` 时带目标 `targetSessionFile`。
+- 处理器返回 `{ cancel: true }` 就能阻止切换；`src/session/chatSession.ts` 只看 `switch_session` 的 `cancelled` 结果，取消时保留当前身份和历史。
+- 这个事件只在项目受信任且扩展已加载时才会触发，测试里要用独立的 `defaultProjectTrust: "always"` 配置。
+
+## `workspaceState`
+
+- VS Code 的 `ExtensionContext.workspaceState` 按工作区持久化键值，值要能 JSON 序列化；窗口重载后扩展宿主重新创建，普通字段会丢，它能读回同一个值。
+- `src/extension.ts` 用 `pi.session.<folder.uri>` 存 `SessionTarget` 的 JSON，`remember` 回调在每次 `getState` 成功后更新。
+- 只存文件路径就无法区分「新建但未落盘」和「文件被删」，所以存整个目标对象。
+
 ## `ChildProcess` 的 `exit` 与 `close`
 
 - `exit` 表示子进程已经退出。此时子进程的 stdout 和 stderr 仍可能有数据。`close` 在子进程结束且 stdio 流关闭后触发，带有退出码或终止信号。

@@ -154,10 +154,10 @@
 
 **Wave 21 — 文档定位**
 
-- [ ] **T050** [P] 按术语节写明 `SessionManager.list`、`--continue`/`--session`/`--session-id`、`session_before_switch`、`workspaceState` 和活跃分支回溯的含义、行为与源码位置；同时改掉三处引用已删 `AgentClient` 的小节：「try / catch（`src/agentClient.ts` 中的 `start()`）」「侧栏的端口注入（`src/chatView.ts`）」「构造调用里的几种写法」，把例子换到 `ChatSession` 与 `chatView` 的新入口 · `docs/syntax-notes.md`
-- [ ] **T051** [P] 更新当前代码地图和状态归属：删除 `AgentClient`，写明 `ChatSession`、`Transcript`、`SessionHistory`、`piSessionHistory` 和持久会话目标；修正 `--no-session` 的过时说明 · `ARCHITECTURE.md`
-- [ ] **T052** [P] 更新可靠性清单的 R-04，并新增会话恢复/切换条目，写明触发文件、用例 ID 和预期；把会话用例定位补到用例列表 · `docs/verification/reliability-checklist.md`
-- [ ] **T053** [P] 在功能地图补充会话标题、标识、新建、改名、恢复/切换、窗口重载和取消切换的用户动作、定位与可观察结果 · `docs/verification/feature-map.md`
+- [x] **T050** [P] 按术语节写明 `SessionManager.list`、`--continue`/`--session`/`--session-id`、`session_before_switch`、`workspaceState` 和活跃分支回溯的含义、行为与源码位置；同时改掉三处引用已删 `AgentClient` 的小节：「try / catch（`src/agentClient.ts` 中的 `start()`）」「侧栏的端口注入（`src/chatView.ts`）」「构造调用里的几种写法」，把例子换到 `ChatSession` 与 `chatView` 的新入口 · `docs/syntax-notes.md`
+- [x] **T051** [P] 更新当前代码地图和状态归属：删除 `AgentClient`，写明 `ChatSession`、`Transcript`、`SessionHistory`、`piSessionHistory` 和持久会话目标；修正 `--no-session` 的过时说明 · `ARCHITECTURE.md`
+- [x] **T052** [P] 更新可靠性清单的 R-04，并新增会话恢复/切换条目，写明触发文件、用例 ID 和预期；把会话用例定位补到用例列表 · `docs/verification/reliability-checklist.md`
+- [x] **T053** [P] 在功能地图补充会话标题、标识、新建、改名、恢复/切换、窗口重载和取消切换的用户动作、定位与可观察结果 · `docs/verification/feature-map.md`
 
 **Wave 22 — 静态与定向回归**
 
