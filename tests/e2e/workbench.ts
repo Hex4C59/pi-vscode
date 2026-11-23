@@ -88,11 +88,13 @@ export function workbench(cdp: Cdp, page: string) {
     if (query) await cdp.command("Input.insertText", { text: query }, page);
   }
 
+  // 命令面板和侧栏选择器都用 Quick Pick 渲染，label 在 .label-name 里；
+  // 行文本会把 label、description 拼成同一行，不能按首行整串匹配。
   async function chooseQuickPick(text: string) {
     const command = await until(`找到 ${text}`, () =>
       main<{ x: number; y: number } | undefined>(`(() => {
         const row = [...document.querySelectorAll('${quickInput} .monaco-list-row')]
-          .find(item => item.innerText.split('\\n')[0].trim() === ${JSON.stringify(text)});
+          .find(item => item.querySelector('.label-name')?.textContent?.trim() === ${JSON.stringify(text)});
         if (!row?.checkVisibility()) return;
         const box = row.getBoundingClientRect();
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -162,6 +164,22 @@ export function workbench(cdp: Cdp, page: string) {
   /** 在当前 Quick Pick 中选中指定 label 的行，不重新打开选择框。 */
   async function selectQuickPick(label: string) {
     await chooseQuickPick(label);
+  }
+
+  /** 按选择器和文本找到可见且可点的元素中心，重试到出现为止。 */
+  async function locate(selector: string, label?: string) {
+    const query = JSON.stringify(selector);
+    const match = label === undefined ? "true" : `el.innerText.trim() === ${JSON.stringify(label)}`;
+    return until(`可点击 ${label ?? selector}`, () =>
+      view<{ x: number; y: number } | undefined>(`(() => {
+      const el = [...d.querySelectorAll(${query})].find(el =>
+        ${match} && el.checkVisibility() && !el.disabled);
+      if (!el) return;
+      const field = el.getBoundingClientRect();
+      const frame = document.querySelector('#active-frame')?.getBoundingClientRect();
+      return { x: field.x + field.width / 2 + (frame?.x ?? 0), y: field.y + field.height / 2 + (frame?.y ?? 0) };
+    })()`),
+    );
   }
 
   // 展开后才写出来源，展开一条就换成收起按钮，所以每次只能点一个。
@@ -315,19 +333,13 @@ export function workbench(cdp: Cdp, page: string) {
       );
     },
     async click(selector: string, label?: string) {
-      const query = JSON.stringify(selector);
-      const match =
-        label === undefined ? "true" : `el.innerText.trim() === ${JSON.stringify(label)}`;
-      const location = await until(`可点击 ${label ?? selector}`, () =>
-        view<{ x: number; y: number } | undefined>(`(() => {
-        const el = [...d.querySelectorAll(${query})].find(el =>
-          ${match} && el.checkVisibility() && !el.disabled);
-        if (!el) return;
-        const field = el.getBoundingClientRect();
-        const frame = document.querySelector('#active-frame')?.getBoundingClientRect();
-        return { x: field.x + field.width / 2 + (frame?.x ?? 0), y: field.y + field.height / 2 + (frame?.y ?? 0) };
-      })()`),
-      );
+      const location = await locate(selector, label);
+      await mouse(location.x, location.y, pane.sessionId);
+    },
+    /** 在同一位置连点两次，第二次用来模拟提示消失前的重复提交。 */
+    async clickTwice(selector: string, label?: string) {
+      const location = await locate(selector, label);
+      await mouse(location.x, location.y, pane.sessionId);
       await mouse(location.x, location.y, pane.sessionId);
     },
     async type(text: string) {

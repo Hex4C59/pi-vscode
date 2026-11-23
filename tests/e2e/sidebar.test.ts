@@ -6,7 +6,23 @@ import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { editedText, finalText, originalText, slowText } from "../fixtures/fake-model-server";
 import { piVersion } from "../fixtures/piVersion";
-import { projectCommand, projectCommandDescription } from "../fixtures/pi-extension-rpc/project";
+import {
+  dialogAnswer,
+  dialogCommand,
+  dialogResult,
+  dialogTitle,
+} from "../fixtures/pi-extension-rpc/dialogs";
+import { errorCommand, errorCommandMessage } from "../fixtures/pi-extension-rpc/errors";
+import {
+  packageCommand,
+  packageCommandDescription,
+  packageCommandResult,
+} from "../fixtures/pi-extension-rpc/local-package/extension";
+import {
+  projectCommand,
+  projectCommandDescription,
+  projectCommandResult,
+} from "../fixtures/pi-extension-rpc/project";
 import {
   startupCommand,
   startupCommandResult,
@@ -274,6 +290,232 @@ for (const { id, trust, name, expected } of [
     },
   );
 }
+
+const dialogMethods = ["select", "confirm", "input", "editor"] as const;
+
+// 每种提示的答复控件不同：选项和确认直接点按钮，文本和多行编辑先填再提交。
+// 两次点击用同一坐标连发，模拟提示还没消失时用户又点了一次。
+scenario(
+  "AC-02",
+  "四种对话框重复提交后命令只完成一次",
+  async ({ ui, desktop, directory, artifacts, step }) => {
+    for (const method of dialogMethods) {
+      const result = dialogResult(method, dialogAnswer[method]);
+      const count = () =>
+        ui.view<number>(`[...d.querySelectorAll('.entry.notice')]
+          .filter(el => el.textContent.trim() === ${JSON.stringify(result)}).length`);
+
+      await step(`从选择器提交 ${method} 命令`, async () => {
+        await ui.click("#command");
+        await until("命令选择器已打开", ui.quickPickOpen);
+        await ui.filterQuickPick(dialogCommand[method]);
+        await ui.selectQuickPick(dialogCommand[method]);
+        await until("命令名填入草稿", () =>
+          ui.view<boolean>(
+            `d.querySelector('#prompt')?.value === ${JSON.stringify(`/${dialogCommand[method]}`)}`,
+          ),
+        );
+        await ui.click("#prompt");
+        await ui.enter();
+      });
+      await step(`重复应答 ${method} 提示`, async () => {
+        await until(`侧栏显示 ${dialogTitle[method]}`, () =>
+          ui.view<boolean>(`(() => {
+            const box = d.querySelector('#interaction');
+            return box?.checkVisibility() &&
+              d.querySelector('#dialog-title')?.textContent === ${JSON.stringify(dialogTitle[method])};
+          })()`),
+        );
+        if (method === "input") {
+          await ui.click("#dialog-fields input");
+          await ui.type(dialogAnswer.input);
+        }
+        if (method === "editor") {
+          await ui.click("#dialog-fields textarea");
+          await ui.endOfDraft();
+          await ui.type("\n补充行");
+        }
+        const label =
+          method === "select" ? dialogAnswer.select : method === "confirm" ? "确认" : "提交";
+        await ui.clickTwice("#dialog-fields button", label);
+        await until(`侧栏显示 ${result}`, async () => (await count()) > 0);
+        expect(await count(), "重复提交不应再写一条结果").toBe(1);
+        expect(await ui.view<boolean>(`!d.querySelector('#interaction')?.checkVisibility()`)).toBe(
+          true,
+        );
+        expect(await ui.view<string>(`d.querySelector('#prompt')?.value`)).toBe("");
+        artifacts.push(await desktop.screenshot(directory, `dialog-${method}.png`));
+      });
+    }
+  },
+  {
+    desktop: () => ({
+      async prepare({ workspace, agentDir }) {
+        const extensions = join(workspace, ".pi", "extensions");
+        const settingsPath = join(agentDir, "settings.json");
+        const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+        await mkdir(extensions, { recursive: true });
+        await Promise.all([
+          copyFile("tests/fixtures/pi-extension-rpc/dialogs.ts", join(extensions, "dialogs.ts")),
+          writeFile(settingsPath, JSON.stringify({ ...settings, defaultProjectTrust: "always" })),
+        ]);
+      },
+    }),
+  },
+);
+
+// 项目扩展在 .pi/extensions 下，本地包由 user 配置的 packages 提供，两边的来源分别是项目与用户。
+scenario(
+  "AC-04",
+  "项目扩展和本地包各返回自己的预设结果",
+  async ({ ui, desktop, directory, artifacts, step }) => {
+    for (const { name, description, detail, result } of [
+      {
+        name: projectCommand,
+        description: projectCommandDescription,
+        detail: "项目",
+        result: projectCommandResult,
+      },
+      {
+        name: packageCommand,
+        description: packageCommandDescription,
+        detail: "用户",
+        result: packageCommandResult,
+      },
+    ]) {
+      await step(`从选择器核对并提交 ${name}`, async () => {
+        await ui.click("#command");
+        await until("命令选择器已打开", ui.quickPickOpen);
+        await ui.filterQuickPick(name);
+        await until("筛选出一行", async () => (await ui.quickPickItems()).length === 1);
+        const items = await ui.quickPickItems();
+        await writeFile(join(directory, `${name}.json`), JSON.stringify(items, null, 2));
+        artifacts.push(`${name}.json`);
+        expect(items[0]).toEqual({ label: name, description, detail });
+        await ui.selectQuickPick(name);
+        await until("命令名填入草稿", () =>
+          ui.view<boolean>(`d.querySelector('#prompt')?.value === ${JSON.stringify(`/${name}`)}`),
+        );
+        await ui.click("#prompt");
+        await ui.enter();
+      });
+      await step(`核对 ${name} 的预设结果`, async () => {
+        await until(`侧栏显示 ${result}`, () =>
+          ui.view<boolean>(`[...d.querySelectorAll('.entry.notice')]
+            .some(el => el.textContent.trim() === ${JSON.stringify(result)})`),
+        );
+        expect(
+          await ui.view<boolean>(`[...d.querySelectorAll('.entry.notice')]
+            .some(el => el.textContent.trim() === ${JSON.stringify(result)})`),
+        ).toBe(true);
+        artifacts.push(await desktop.screenshot(directory, `${name}.png`));
+      });
+    }
+  },
+  {
+    desktop: (directory) => ({
+      async prepare({ workspace, agentDir }) {
+        const extensions = join(workspace, ".pi", "extensions");
+        const settingsPath = join(agentDir, "settings.json");
+        const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+        const localPackage = join(directory, "fixture-local-package");
+        await mkdir(extensions, { recursive: true });
+        await mkdir(localPackage, { recursive: true });
+        await Promise.all([
+          copyFile("tests/fixtures/pi-extension-rpc/project.ts", join(extensions, "project.ts")),
+          copyFile(
+            "tests/fixtures/pi-extension-rpc/local-package/extension.ts",
+            join(localPackage, "extension.ts"),
+          ),
+          copyFile(
+            "tests/fixtures/pi-extension-rpc/local-package/package.json",
+            join(localPackage, "package.json"),
+          ),
+          writeFile(
+            settingsPath,
+            JSON.stringify({
+              ...settings,
+              defaultProjectTrust: "always",
+              packages: [localPackage],
+            }),
+          ),
+        ]);
+      },
+    }),
+  },
+);
+
+// 从提交必失败命令到下一提问被接受的整段时间都要无未处理异常通知，
+// 所以通知记录在提交命令之前开启，在提问被接受之后停下。
+scenario(
+  "AC-06",
+  "扩展命令失败后侧栏显示错误并能继续提问",
+  async ({ ui, desktop, directory, artifacts, step }) => {
+    const recorder = await ui.recordNotifications();
+    await step("从选择器提交必失败的命令", async () => {
+      await ui.click("#command");
+      await until("命令选择器已打开", ui.quickPickOpen);
+      await ui.filterQuickPick(errorCommand);
+      await ui.selectQuickPick(errorCommand);
+      // 选择结果经宿主送回页面，等草稿真的变成命令名再按 Enter。
+      await until("命令名填入草稿", () =>
+        ui.view<boolean>(
+          `d.querySelector('#prompt')?.value === ${JSON.stringify(`/${errorCommand}`)}`,
+        ),
+      );
+      await ui.click("#prompt");
+      await ui.enter();
+    });
+    await step("核对侧栏错误包含预设文本", async () => {
+      const text = await until(`侧栏显示 ${errorCommandMessage}`, () =>
+        ui.view<string | undefined>(`(() => {
+          const el = [...d.querySelectorAll('.entry.error')].at(-1);
+          return el?.textContent?.includes(${JSON.stringify(errorCommandMessage)}) ? el.textContent : undefined;
+        })()`),
+      );
+      await writeFile(join(directory, "error.txt"), `${text}\n`);
+      artifacts.push("error.txt");
+      artifacts.push(await desktop.screenshot(directory, "error.png"));
+    });
+    await step("提交下一条普通提问并等到被接受", async () => {
+      await ui.click("#prompt");
+      await ui.type("AC-06 下一条提问");
+      await ui.enter();
+      await until("下一条提问被接受", async () => (await ui.lastPromptResult())?.accepted === true);
+      await until("本地模型收到下一条提问", () =>
+        desktop.model.requests.some(
+          ({ role, text }) => role === "user" && text.includes("AC-06 下一条提问"),
+        ),
+      );
+      const received = desktop.model.requests.filter(({ role }) => role === "user");
+      await writeFile(join(directory, "requests.json"), JSON.stringify(received, null, 2));
+      artifacts.push("requests.json");
+    });
+    await step("核对这段时间没有未处理异常通知", async () => {
+      const notifications = await recorder.stop();
+      await writeFile(
+        join(directory, "notifications.json"),
+        JSON.stringify(notifications, null, 2),
+      );
+      artifacts.push("notifications.json");
+      expect(notifications.filter(({ severity }) => severity === "error")).toEqual([]);
+    });
+  },
+  {
+    desktop: () => ({
+      async prepare({ workspace, agentDir }) {
+        const extensions = join(workspace, ".pi", "extensions");
+        const settingsPath = join(agentDir, "settings.json");
+        const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+        await mkdir(extensions, { recursive: true });
+        await Promise.all([
+          copyFile("tests/fixtures/pi-extension-rpc/errors.ts", join(extensions, "errors.ts")),
+          writeFile(settingsPath, JSON.stringify({ ...settings, defaultProjectTrust: "always" })),
+        ]);
+      },
+    }),
+  },
+);
 
 // 两种情况下 Pi 都发出 confirm，只有 session_start 返回后才读取 stdin。
 // 保活时握手等到超时，无活跃句柄时 Pi 自行退出 0。
