@@ -172,7 +172,7 @@ function deferred<T>() {
 
 - `message_update` 且 `assistantMessageEvent.type === "text_delta"` → 助手文字的增量
 - `agent_settled` → 重试、压缩恢复、排队消息都处理完才会发
-- `extension_error` 是 Pi 的独立事件。Pi 1.5.2 的 RPC 输出包含 `extensionPath` 和 `event`。`src/host/pi/piAgent.ts` 用 `Extract` 选出带来源字段的端口事件类型，保留输出中的字段。
+- `extension_error` 是 Pi 的独立事件。Pi 1.6.0 的 RPC 输出包含 `extensionPath` 和 `event`。`src/host/pi/piAgent.ts` 用 `Extract` 选出带来源字段的端口事件类型，保留输出中的字段。
 
 ## `AgentPort` 与连接身份
 

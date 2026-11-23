@@ -8,7 +8,7 @@
 
 **Wave 1 — 准备基线**
 
-- [x] **T001** 用 `npm ci` 恢复锁定依赖，核对随包 Pi `1.5.2`。记录候选 Git SHA、工作区状态、Node 和编辑器版本，为桌面运行设置 `PI_E2E_EDITOR` 与 `PI_E2E_CLI` · `package-lock.json`
+- [x] **T001** 用 `npm ci` 恢复锁定依赖，核对随包 Pi `1.5.2`（实施中随后升级到 `1.6.0`）。记录候选 Git SHA、工作区状态、Node 和编辑器版本，为桌面运行设置 `PI_E2E_EDITOR` 与 `PI_E2E_CLI` · `package-lock.json`
 
 **Wave 2 — 记录原有行为**
 
@@ -111,7 +111,7 @@ T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/hos
 
 **Wave 17 — 命令发现与信任**
 
-- [ ] **T038** 新增桌面用例 AC-01。在同一 VS Code 受信任的临时工作区加载 T028，分别用干净的 Pi 配置 `defaultProjectTrust: "always"` 与 `"never"` 启动。打开命令选择器，按名称筛出与 T028 声明值一致的条目：信任时恰好一条，其描述和项目来源与声明一致；拒绝信任时该名称的条目数为零。注意 Pi 1.5.2 内置 `llama`、`mcp` 两条 `source: "extension"` 命令，断言只针对 T028 的名称，不要断言选择器总条目数。先运行确认失败，贴出失败输出 · `tests/e2e/sidebar.test.ts`
+- [ ] **T038** 新增桌面用例 AC-01。在同一 VS Code 受信任的临时工作区加载 T028，分别用干净的 Pi 配置 `defaultProjectTrust: "always"` 与 `"never"` 启动。打开命令选择器，按名称筛出与 T028 声明值一致的条目：信任时恰好一条，其描述和项目来源与声明一致；拒绝信任时该名称的条目数为零。注意 Pi 1.6.0 内置 `llama`、`mcp` 两条 `source: "extension"` 命令，断言只针对 T028 的名称，不要断言选择器总条目数。先运行确认失败，贴出失败输出 · `tests/e2e/sidebar.test.ts`
 
 **Wave 18 — 四种对话框重复提交**
 
@@ -200,7 +200,7 @@ T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/hos
 
 **Wave 32 — 安装包的 RPC 和终端实际启动路径**
 
-- [ ] **T064** 在 PATH 无独立 `pi` 的干净运行环境安装候选 VSIX，运行 `npm run test:e2e -- -t 'AC-03'`。对照 T010 的两份启动记录，核对实际 RPC 和 TUI 使用同一安装目录内 CLI，工作目录一致且各自 `--version` 为 `1.5.2`。同时复验等待进程退出、终端答复及随后命令结果 · `tests/e2e/sidebar.test.ts`
+- [ ] **T064** 在 PATH 无独立 `pi` 的干净运行环境安装候选 VSIX，运行 `npm run test:e2e -- -t 'AC-03'`。对照 T010 的两份启动记录，核对实际 RPC 和 TUI 使用同一安装目录内 CLI，工作目录一致且各自 `--version` 为 `1.6.0`。同时复验等待进程退出、终端答复及随后命令结果 · `tests/e2e/sidebar.test.ts`
 
 **Wave 33 — 安装包的扩展加载**
 

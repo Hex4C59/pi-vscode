@@ -102,7 +102,7 @@ test("SESSION-02 等 Pi 接受提问后再发送中止", async () => {
   });
 });
 
-// Pi 1.5.2 在 session_start 返回后才读取 stdin，两条路径都先发 confirm。
+// Pi 1.6.0 在 session_start 返回后才读取 stdin，两条路径都先发 confirm。
 // 保活时等到握手超时，事件循环空闲时进程自行退出 0。
 test.each([
   { failure: "连接超时", otherFailure: "进程退出", keepAlive: true },

@@ -195,7 +195,7 @@ scenario("E2E-03", "重开侧栏保留草稿和历史，新会话清空历史", 
 const runCli = promisify(execFile);
 const startupRecordFile = "startup.jsonl";
 
-// 两种情况下 Pi 1.5.2 都发出 confirm，只有 session_start 返回后才读取 stdin。
+// 两种情况下 Pi 1.6.0 都发出 confirm，只有 session_start 返回后才读取 stdin。
 // 保活时握手等到超时，无活跃句柄时 Pi 自行退出 0。
 for (const { id, failure, otherFailure, keepAlive } of [
   { id: "AC-03-timeout", failure: "连接超时", otherFailure: "进程退出", keepAlive: true },
@@ -241,7 +241,7 @@ for (const { id, failure, otherFailure, keepAlive } of [
       const checkVersion = async ({ mode, nodePath, cliPath }: StartupRecord) => {
         const { stdout } = await runCli(nodePath, [cliPath, "--version"], { timeout: 5_000 });
         await save(`${mode}-version.txt`, stdout);
-        expect(stdout.trim()).toBe("1.5.2");
+        expect(stdout.trim()).toBe("1.6.0");
       };
 
       const rpc = await step("确认随包 Pi 已加载启动扩展并保存 CLI 版本", async () => {

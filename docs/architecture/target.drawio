@@ -18,7 +18,7 @@
         <mxCell id="runtime-note" value="原生 Pi 运行方式" style="rounded=1;arcSize=10;fillColor=#ffffff;strokeColor=#b1bfd0;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=17;fontStyle=1;fontColor=#284b6d;align=left;verticalAlign=top;spacingLeft=15;spacingTop=9;connectable=0;" vertex="1" parent="1">
           <mxGeometry x="778" y="96" width="238" height="118" as="geometry"/>
         </mxCell>
-        <mxCell id="runtime-note-detail" value="RPC 供侧栏运行扩展命令&#xa;TUI 在集成终端处理提示&#xa;两种入口共用随包 Pi 1.5.2" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#43576a;connectable=0;" vertex="1" parent="runtime-note">
+        <mxCell id="runtime-note-detail" value="RPC 供侧栏运行扩展命令&#xa;TUI 在集成终端处理提示&#xa;两种入口共用随包 Pi 1.6.0" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#43576a;connectable=0;" vertex="1" parent="runtime-note">
           <mxGeometry x="15" y="37" width="208" height="66" as="geometry"/>
         </mxCell>
         <mxCell id="host-zone" value="VS Code 扩展宿主" style="rounded=1;arcSize=5;fillColor=#eaf2fd;strokeColor=#aec5dd;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=17;fontStyle=1;fontColor=#284b6d;align=left;verticalAlign=top;spacingLeft=17;spacingTop=9;connectable=0;" vertex="1" parent="1">
