@@ -185,50 +185,50 @@ T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/hos
 
 **Wave 29 — 静态与定向集成回归**
 
-- [ ] **T058** [P] 运行 `npm run lint`、`npm run format:check`、`npm run check`，三个退出码均为 `0` · `package.json`
-- [ ] **T059** [P] 用 `npm exec -- vitest run --project integration tests/integration/piRpc.test.ts -t 'RPC-01|RPC-02'` 定向运行两条传输回归，保持原有断言 · `tests/integration/piRpc.test.ts`
-- [ ] **T060** [P] 用 `npm exec -- vitest run --project integration tests/integration/agentClient.test.ts -t 'SESSION-01|SESSION-02'` 定向运行两条会话回归，保持原有断言 · `tests/integration/agentClient.test.ts`
+- [x] **T058** [P] 运行 `npm run lint`、`npm run format:check`、`npm run check`，三个退出码均为 `0` · `package.json`
+- [x] **T059** [P] 用 `npm exec -- vitest run --project integration tests/integration/piRpc.test.ts -t 'RPC-01|RPC-02'` 定向运行两条传输回归，保持原有断言 · `tests/integration/piRpc.test.ts`
+- [x] **T060** [P] 用 `npm exec -- vitest run --project integration tests/integration/agentClient.test.ts -t 'SESSION-01|SESSION-02'` 定向运行两条会话回归，保持原有断言 · `tests/integration/agentClient.test.ts`
 
 **Wave 30 — 属性门禁**
 
-- [ ] **T061** 运行 `npm run test:property`，核对包括 RPC-P01 在内的四组属性均通过，每条从 300 次生成起步。若失败，留存 `seed`、`path`、最小反例及被测版本，以 `FC_SEED`、`FC_PATH` 重放并固定合法最小反例 · `vitest.config.mts`
+- [x] **T061** 运行 `npm run test:property`，核对包括 RPC-P01 在内的四组属性均通过，每条从 300 次生成起步。若失败，留存 `seed`、`path`、最小反例及被测版本，以 `FC_SEED`、`FC_PATH` 重放并固定合法最小反例 · `vitest.config.mts`
 
 **Wave 31 — 全套测试与安装包**
 
-- [ ] **T062** [P] 运行 `npm test`，核对类型检查、集成和属性项目均通过，保存完整报告 · `package.json`
-- [ ] **T063** [P] 运行 `npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository --out out/pi-vscode-0.0.1.vsix`。核对包中有宿主、侧栏和随包 `package.json` 的 `bin.pi` 指向的 CLI，记录包的 SHA-256 并绑定候选版本 · `out/pi-vscode-0.0.1.vsix`
+- [x] **T062** [P] 运行 `npm test`，核对类型检查、集成和属性项目均通过，保存完整报告 · `package.json`
+- [x] **T063** [P] 运行 `npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository --out out/pi-vscode-0.0.1.vsix`。核对包中有宿主、侧栏和随包 `package.json` 的 `bin.pi` 指向的 CLI，记录包的 SHA-256 并绑定候选版本 · `out/pi-vscode-0.0.1.vsix`
 
 **Wave 32 — 安装包的 RPC 和终端实际启动路径**
 
-- [ ] **T064** 在 PATH 无独立 `pi` 的干净运行环境安装候选 VSIX，运行 `npm run test:e2e -- -t 'AC-03'`。对照 T010 的两份启动记录，核对实际 RPC 和 TUI 使用同一安装目录内 CLI，工作目录一致且各自 `--version` 为 `1.6.0`。同时复验等待进程退出、终端答复及随后命令结果 · `tests/e2e/sidebar.test.ts`
+- [x] **T064** 在 PATH 无独立 `pi` 的干净运行环境安装候选 VSIX，运行 `npm run test:e2e -- -t 'AC-03'`。对照 T010 的两份启动记录，核对实际 RPC 和 TUI 使用同一安装目录内 CLI，工作目录一致且各自 `--version` 为 `1.6.0`。同时复验等待进程退出、终端答复及随后命令结果 · `tests/e2e/sidebar.test.ts`
 
 **Wave 33 — 安装包的扩展加载**
 
-- [ ] **T065** 用与 T064 相同的候选 VSIX 和隔离设置运行 `npm run test:e2e -- -t 'AC-04'`。用 T064 的启动记录和本次报告确认项目扩展及本地包是随包 Pi 加载的，各自命令的来源与结果匹配 · `tests/e2e/sidebar.test.ts`
+- [x] **T065** 用与 T064 相同的候选 VSIX 和隔离设置运行 `npm run test:e2e -- -t 'AC-04'`。用 T064 的启动记录和本次报告确认项目扩展及本地包是随包 Pi 加载的，各自命令的来源与结果匹配 · `tests/e2e/sidebar.test.ts`
 
 **Wave 34 — 安装包的模型与工具**
 
-- [ ] **T066** 在同一 VSIX 运行 `npm run test:e2e -- -t 'AC-05'`，核对安装环境中注册的模型条目、固定模型请求、预设工具输出和通知，保存与 T064 同版本的安装包报告 · `tests/e2e/sidebar.test.ts`
+- [x] **T066** 在同一 VSIX 运行 `npm run test:e2e -- -t 'AC-05'`，核对安装环境中注册的模型条目、固定模型请求、预设工具输出和通知，保存与 T064 同版本的安装包报告 · `tests/e2e/sidebar.test.ts`
 
 **Wave 35 — AC-07 桌面基线**
 
-- [ ] **T067** 用同一 VSIX 运行 `npm run test:e2e -- -t 'E2E-01'`。在 `verification.json` 核对用例为 `passed`，对应步骤显示选区送入真实 Pi、文件改变、Markdown 正常和草稿清空 · `tests/e2e/sidebar.test.ts`
+- [x] **T067** 用同一 VSIX 运行 `npm run test:e2e -- -t 'E2E-01'`。在 `verification.json` 核对用例为 `passed`，对应步骤显示选区送入真实 Pi、文件改变、Markdown 正常和草稿清空 · `tests/e2e/sidebar.test.ts`
 
 **Wave 36 — 停止路径补充回归**
 
-- [ ] **T068** 用同一 VSIX 运行 `npm run test:e2e -- -t 'E2E-02'`，核对停止后本地模型连接被取消且下一轮可以完成 · `tests/e2e/sidebar.test.ts`
+- [x] **T068** 用同一 VSIX 运行 `npm run test:e2e -- -t 'E2E-02'`，核对停止后本地模型连接被取消且下一轮可以完成 · `tests/e2e/sidebar.test.ts`
 
 **Wave 37 — 重开与重置路径补充回归**
 
-- [ ] **T069** 用同一 VSIX 运行 `npm run test:e2e -- -t 'E2E-03'`，核对重开后草稿与历史恢复，新会话清空历史 · `tests/e2e/sidebar.test.ts`
+- [x] **T069** 用同一 VSIX 运行 `npm run test:e2e -- -t 'E2E-03'`，核对重开后草稿与历史恢复，新会话清空历史 · `tests/e2e/sidebar.test.ts`
 
 **Wave 38 — 汇总验证证据**
 
-- [ ] **T070** 汇总两处运行结果及 `verification.json`、`steps.json`、日志和截图的路径，逐项核对 AC-07 的六条用例与候选版本绑定。确认 AC-03 桌面时序和 AC-04/05/07 安装路径证据齐全 · `test-results/001-pi-extension-rpc/verification.md`
+- [x] **T070** 汇总两处运行结果及 `verification.json`、`steps.json`、日志和截图的路径，逐项核对 AC-07 的六条用例与候选版本绑定。确认 AC-03 桌面时序和 AC-04/05/07 安装路径证据齐全 · `test-results/001-pi-extension-rpc/verification.md`
 
 **Wave 39 — 最后校验**
 
-- [ ] **T071** 在仓库根目录运行 `bash scripts/check-docs.sh`，要求退出码 `0` 并保存「文档结构校验通过」原文 · `scripts/check-docs.sh`
+- [x] **T071** 在仓库根目录运行 `bash scripts/check-docs.sh`，要求退出码 `0` 并保存「文档结构校验通过」原文 · `scripts/check-docs.sh`
 
 ## AC 覆盖自检
 
