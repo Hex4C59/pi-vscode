@@ -325,7 +325,13 @@ export class AgentClient {
         this.handleDialog(event.request);
         break;
       case "extension_error":
-        this.addText("error", preview(event.error));
+        // 来源写进条目，同一条文本出错时能看出是哪个扩展的哪个事件。
+        this.addText(
+          "error",
+          preview(
+            `${event.error}\n来源：${event.extensionPath}${event.event ? ` · ${event.event}` : ""}`,
+          ),
+        );
         break;
     }
   }

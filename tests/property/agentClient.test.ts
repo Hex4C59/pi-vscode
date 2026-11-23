@@ -9,6 +9,7 @@ import type {
   AgentEvent,
   AgentPort,
   AgentState,
+  AgentUiRequest,
   PromptDisposition,
 } from "../../src/session/agentPort";
 
@@ -246,6 +247,261 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
         port.end();
         await Promise.all(operations);
       }
+    }),
+    {
+      numRuns: 300,
+      seed: seed === undefined ? undefined : Number(seed),
+      path,
+      endOnFailure: path !== undefined,
+    },
+  );
+});
+
+type AnswerCall = { id: string; value: string | boolean | null };
+
+/** 每次 open 都新建连接，用来观察断开重连后答复写到哪一条。 */
+function createSessions() {
+  const sessions: Array<{
+    answers: AnswerCall[];
+    prompts: string[];
+    emit: (event: AgentEvent) => void;
+    accept: (disposition: PromptDisposition) => void;
+    resolveState: () => void;
+  }> = [];
+  const port: AgentPort = {
+    open(onEvent) {
+      const state = deferred<AgentState>();
+      const acceptances: Deferred<PromptDisposition>[] = [];
+      const answers: AnswerCall[] = [];
+      const prompts: string[] = [];
+      const connection: AgentConnection = {
+        getState: () => state.promise,
+        listCommands: () => Promise.resolve([]),
+        submitPrompt(text) {
+          prompts.push(text);
+          const acceptance = deferred<PromptDisposition>();
+          acceptances.push(acceptance);
+          return acceptance.promise;
+        },
+        stop: () => Promise.resolve(),
+        newSession: () => Promise.resolve({ cancelled: false }),
+        listModels: () => Promise.resolve([]),
+        setModel: (model) => Promise.resolve(model),
+        answerDialog: (id, value) => {
+          answers.push({ id, value });
+        },
+        dispose: () => Promise.resolve(),
+      };
+      sessions.push({
+        answers,
+        prompts,
+        emit: onEvent,
+        accept: (disposition) => acceptances.shift()?.resolve(disposition),
+        resolveState: () => state.resolve(idleState),
+      });
+      return connection;
+    },
+  };
+  return { port, sessions };
+}
+
+const dialogMethods = ["select", "confirm", "input", "editor"] as const;
+type DialogMethod = (typeof dialogMethods)[number];
+
+/** 四种合法提示，选项和预填内容都跟着生成值走。 */
+function dialogRequest(id: string, method: DialogMethod, value: string): AgentUiRequest {
+  switch (method) {
+    case "select":
+      return { id, method, title: "选择", options: [value, "其他"] };
+    case "confirm":
+      return { id, method, title: "确认", message: "继续？" };
+    case "input":
+      return { id, method, title: "输入", placeholder: "填写" };
+    case "editor":
+      return { id, method, title: "编辑", prefill: value };
+  }
+}
+
+const dialogPlans = fc
+  .record({
+    method: fc.constantFrom(...dialogMethods),
+    text: fc.string({ minLength: 1, maxLength: 8 }),
+    bool: fc.boolean(),
+    cancel: fc.boolean(),
+    duplicates: fc.integer({ min: 0, max: 3 }),
+    notify: fc.boolean(),
+    rebuild: fc.boolean(),
+    reconnect: fc.boolean(),
+  })
+  .map(({ method, text, bool, ...rest }) => ({
+    ...rest,
+    method,
+    text,
+    value: method === "confirm" ? bool : text,
+  }));
+
+test("T037 对话框在命令结算前只应答一次，断开后旧答复不生效", async () => {
+  const seed = process.env.FC_SEED;
+  const path = process.env.FC_PATH;
+  await fc.assert(
+    fc.asyncProperty(
+      dialogPlans,
+      async ({ method, text, value, cancel, duplicates, notify, rebuild, reconnect }) => {
+        const { port, sessions } = createSessions();
+        const messages: HostToWebview[] = [];
+        const agent = new AgentClient(port, "fixture", (message) => messages.push(message));
+        const start = agent.start();
+        sessions[0].resolveState();
+        await start;
+
+        const command = agent.prompt("运行扩展命令");
+        const session = sessions[0];
+        if (notify)
+          session.emit({
+            type: "extension_ui_request",
+            request: { id: "notice-1", method: "notify", message: "后台通知" },
+          });
+        session.emit({
+          type: "extension_ui_request",
+          request: dialogRequest("req-1", method, text),
+        });
+
+        agent.snapshot();
+        const pending = messages.at(-1);
+        expect(pending?.type === "snapshot" && pending.status.dialog?.id).toBe("req-1");
+        if (notify)
+          expect(
+            messages.some(
+              (message) =>
+                message.type === "snapshot" &&
+                message.entries.some(
+                  (entry) => entry.kind === "notice" && entry.text === "后台通知",
+                ),
+            ),
+          ).toBe(true);
+
+        const expected = cancel ? null : value;
+        agent.answerDialog("req-1", expected);
+        expect(session.answers).toEqual([{ id: "req-1", value: expected }]);
+        expect(messages.some((message) => message.type === "prompt_result")).toBe(false);
+
+        for (let attempt = 0; attempt < duplicates; attempt++)
+          agent.answerDialog("req-1", expected);
+        agent.answerDialog("req-unknown", expected);
+        expect(session.answers, "重复和失效答复不再写入").toHaveLength(1);
+
+        if (rebuild) {
+          agent.snapshot();
+          const settled = messages.at(-1);
+          expect(settled?.type === "snapshot" && settled.status.dialog).toBeFalsy();
+        }
+
+        if (reconnect) {
+          session.emit({ type: "process_exit", message: "Pi 进程退出（0）。" });
+          agent.answerDialog("req-1", expected);
+          expect(session.answers, "断开后清掉待答项").toHaveLength(1);
+          agent.snapshot();
+          const offline = messages.at(-1);
+          expect(offline?.type === "snapshot" && offline.status.phase).toBe("offline");
+          expect(offline?.type === "snapshot" && offline.status.dialog).toBeFalsy();
+
+          const before = messages.length;
+          session.accept("handled");
+          await command;
+          await flushIo();
+          expect(messages, "旧连接的结果不能修改新快照").toHaveLength(before);
+
+          const again = agent.start();
+          sessions[1].resolveState();
+          await again;
+          sessions[1].emit({
+            type: "extension_ui_request",
+            request: dialogRequest("req-2", method, text),
+          });
+          agent.answerDialog("req-1", expected);
+          expect(sessions[1].answers, "旧请求 ID 不能命中新提示").toEqual([]);
+          agent.answerDialog("req-2", expected);
+          expect(sessions[1].answers).toEqual([{ id: "req-2", value: expected }]);
+          return;
+        }
+
+        session.accept("handled");
+        await command;
+        expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
+          type: "prompt_result",
+          accepted: true,
+        });
+        agent.snapshot();
+        const settled = messages.at(-1);
+        expect(settled?.type === "snapshot" && settled.status.phase).toBe("idle");
+        expect(sessions[0].answers).toHaveLength(1);
+      },
+    ),
+    {
+      numRuns: 300,
+      seed: seed === undefined ? undefined : Number(seed),
+      path,
+      endOnFailure: path !== undefined,
+    },
+  );
+});
+
+const errorPlans = fc.record({
+  error: fc.string({ minLength: 1, maxLength: 16 }),
+  source: fc.constantFrom("errors.ts", "hooks.ts"),
+  event: fc.option(fc.constantFrom("command", "tool_result"), { nil: undefined }),
+});
+
+test("T037 extension_error 可见并保留来源，handled 后仍可继续提问", async () => {
+  const seed = process.env.FC_SEED;
+  const path = process.env.FC_PATH;
+  await fc.assert(
+    fc.asyncProperty(errorPlans, async ({ error, source, event }) => {
+      const { port, sessions } = createSessions();
+      const messages: HostToWebview[] = [];
+      const agent = new AgentClient(port, "fixture", (message) => messages.push(message));
+      const start = agent.start();
+      sessions[0].resolveState();
+      await start;
+
+      const command = agent.prompt("运行失败命令");
+      sessions[0].emit({
+        type: "extension_error",
+        error,
+        extensionPath: `/fixtures/${source}`,
+        event,
+      });
+
+      const visible = () => {
+        agent.snapshot();
+        const last = messages.at(-1);
+        const entries = last?.type === "snapshot" ? last.entries : [];
+        return entries.flatMap((entry) => (entry.kind === "error" ? [entry.text] : []));
+      };
+      const errors = visible();
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain(error);
+      expect(errors[0]).toContain(source);
+      if (event) expect(errors[0]).toContain(event);
+
+      sessions[0].accept("handled");
+      await command;
+      expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
+        type: "prompt_result",
+        accepted: true,
+      });
+      agent.snapshot();
+      const idle = messages.at(-1);
+      expect(idle?.type === "snapshot" && idle.status.phase).toBe("idle");
+
+      const next = agent.prompt("下一条普通提问");
+      expect(sessions[0].prompts).toEqual(["运行失败命令", "下一条普通提问"]);
+      sessions[0].accept("started");
+      await next;
+      expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
+        type: "prompt_result",
+        accepted: true,
+      });
     }),
     {
       numRuns: 300,
