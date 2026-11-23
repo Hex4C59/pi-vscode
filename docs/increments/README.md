@@ -3,7 +3,7 @@
 | 编号 | Slug | 状态 | 描述 |
 | :--- | :--- | :--- | :--- |
 | 001 | pi-extension-rpc | done | 在侧栏运行第三方 Pi 扩展命令，支持对话框应答和启动超时后的原生终端入口。 |
-| 002 | session-core-persistence | in-progress | 提取会话核心，支持 Pi 持久会话的新建、改名、恢复与切换。 |
+| 002 | session-core-persistence | done | 提取会话核心，支持 Pi 持久会话的新建、改名、恢复与切换。 |
 
 **下一个可用编号：003**
 

@@ -161,21 +161,21 @@
 
 **Wave 22 — 静态与定向回归**
 
-- [ ] **T054** [P] 运行 `npm run lint`、`npm run format:check`、`npm run check`，三个退出码均为 `0` · `package.json`
-- [ ] **T055** [P] 定向运行 `LAUNCH-01/02`、`HISTORY-01`、`TRANSCRIPT-01`、`SESSION-01`～`SESSION-06`，核对无新增跳过 · `tests/integration/chatSession.test.ts`
-- [ ] **T056** [P] 运行 `npm run test:property`，核对 `RPC-P01`、`TRANSCRIPT-P01`、`SESSION-P01` 均通过，每条从 300 次生成起步。失败时保留 `seed`、`path`、最小反例和被测版本 · `tests/property/chatSession.test.ts`
-- [ ] **T057** [P] 运行 `npm test`，核对类型检查、集成和属性项目全部通过，保存完整报告 · `package.json`
+- [x] **T054** [P] 运行 `npm run lint`、`npm run format:check`、`npm run check`，三个退出码均为 `0` · `package.json`
+- [x] **T055** [P] 定向运行 `LAUNCH-01/02`、`HISTORY-01`、`TRANSCRIPT-01`、`SESSION-01`～`SESSION-06`，核对无新增跳过 · `tests/integration/chatSession.test.ts`
+- [x] **T056** [P] 运行 `npm run test:property`，核对 `RPC-P01`、`TRANSCRIPT-P01`、`SESSION-P01` 均通过，每条从 300 次生成起步。失败时保留 `seed`、`path`、最小反例和被测版本 · `tests/property/chatSession.test.ts`
+- [x] **T057** [P] 运行 `npm test`，核对类型检查、集成和属性项目全部通过，保存完整报告 · `package.json`
 
 **Wave 23 — 桌面与安装包**
 
-- [ ] **T058** 用 `npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository --out out/pi-vscode-0.0.1.vsix` 打包，记录 SHA-256，并确认包内含宿主、侧栏和随包 Pi CLI · `out/pi-vscode-0.0.1.vsix`
-- [ ] **T059** 在 PATH 去掉 `~/.pi/agent/bin` 的干净环境安装 T058 的 VSIX，设置 `PI_E2E_VSIX` 后运行 `E2E-04`、`E2E-07`、`E2E-08`、`E2E-11`。核对恢复、空会话身份、取消、改名、文件缺失说明和会话文件证据，记录 Pi/Node/编辑器版本 · `tests/e2e/session.test.ts`
-- [ ] **T060** 在开发树或同一 VSIX 环境运行 `npm run test:e2e -- -t 'E2E-01|E2E-02|E2E-03|E2E-04|E2E-05|E2E-06|E2E-07|E2E-08|E2E-09|E2E-11'`。每条选中用例须为 `passed`，新增跳过数为零；失败附 `desktop.log` 和截图 · `tests/e2e/session.test.ts`
-- [ ] **T061** 汇总红灯、绿灯、属性反例和桌面报告，逐项绑定 AC-01～AC-09、Git SHA、工作区状态、Pi/Node/编辑器版本和 VSIX SHA-256。确认 001 证据目录未改动 · `test-results/002-session-core-persistence/verification.md`
+- [x] **T058** 用 `npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository --out out/pi-vscode-0.0.1.vsix` 打包，记录 SHA-256，并确认包内含宿主、侧栏和随包 Pi CLI · `out/pi-vscode-0.0.1.vsix`
+- [x] **T059** 在 PATH 去掉 `~/.pi/agent/bin` 的干净环境安装 T058 的 VSIX，设置 `PI_E2E_VSIX` 后运行 `E2E-04`、`E2E-07`、`E2E-08`、`E2E-11`。核对恢复、空会话身份、取消、改名、文件缺失说明和会话文件证据，记录 Pi/Node/编辑器版本 · `tests/e2e/session.test.ts`
+- [x] **T060** 在开发树或同一 VSIX 环境运行 `npm run test:e2e -- -t 'E2E-01|E2E-02|E2E-03|E2E-04|E2E-05|E2E-06|E2E-07|E2E-08|E2E-09|E2E-11'`。每条选中用例须为 `passed`，新增跳过数为零；失败附 `desktop.log` 和截图 · `tests/e2e/session.test.ts`
+- [x] **T061** 汇总红灯、绿灯、属性反例和桌面报告，逐项绑定 AC-01～AC-09、Git SHA、工作区状态、Pi/Node/编辑器版本和 VSIX SHA-256。确认 001 证据目录未改动 · `test-results/002-session-core-persistence/verification.md`
 
 **Wave 24 — 最后校验**
 
-- [ ] **T062** 在仓库根目录运行 `bash scripts/check-docs.sh`，要求退出码 `0` 并保存「文档结构校验通过」原文 · `scripts/check-docs.sh`
+- [x] **T062** 在仓库根目录运行 `bash scripts/check-docs.sh`，要求退出码 `0` 并保存「文档结构校验通过」原文 · `scripts/check-docs.sh`
 
 ## AC 覆盖自检
 
