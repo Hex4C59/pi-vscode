@@ -6,7 +6,7 @@ Pi for VS Code 的目标是从扩展使用 Pi 的会话、模型、工具、配�
 
 ## 依赖方向
 
-目前 `AgentClient` 创建 `PiRpc`、处理 Pi 事件，并直接发出侧栏消息。把会话规则放进独立模块后，可以单独验证发送和停止的时序，Pi 的命令字段与侧栏的数据格式分别由两边的适配器处理。 [AgentClient](../../src/agentClient.ts)
+迁移前 `AgentClient` 创建 `PiRpc`、处理 Pi 事件，并直接发出侧栏消息。把会话规则放进独立模块后，可以单独验证发送和停止的时序，Pi 的命令字段与侧栏的数据格式分别由两边的适配器处理。002 已按此拆出 `session/chatSession.ts`、`session/transcript.ts` 与 `session/sessionHistory.ts`。
 
 箭头表示源码导入方向，虚线表示仅类型导入。图中的「会话与资源」对应 `session/` 和 `resources/`。各模块声明接口，Pi 适配器实现接口，组装入口把实现交给对应模块。
 

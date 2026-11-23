@@ -6,15 +6,15 @@
 | --- | --- | --- | --- |
 | R-01 侧栏注册和分发 | `package.json`、`.vscodeignore`、`src/extension.ts`、`scripts/esbuild.mjs`、`media/`，或 `src/chatView.ts` 的资源加载 | 用干净配置安装 VSIX 跑 `E2E-01`。辅助侧栏打开且脚本样式可用。包内含宿主、Webview、媒体和 Pi CLI，不含测试与报告。 | 上次安装包冒烟，`package.json` 的 `viewsContainers.secondarySidebar` |
 | R-02 RPC 分帧和退出 | `src/host/pi/piRpc.ts`，或影响 RPC 类型与传输的依赖变更 | 跑 `RPC-01`、`RPC-02` 和 `RPC-P01`。分段 UTF-8 按 LF 解析，乱序按 ID 匹配，退出使未完成请求失败并带回 stderr。若影响正常回复路径，追加 `E2E-01`。 | `src/host/pi/piRpc.ts` 的 JSONL 解码与进程退出处理 |
-| R-03 停止、重试和发送状态 | `src/agentClient.ts` 的轮次处理、停止或重试，`src/host/pi/piRpc.ts` 的命令链路，或 `src/webview.ts` 的发送控件 | 跑 `SESSION-01`、`SESSION-02` 和 `E2E-02`。等待 `agent_settled` 才恢复发送，`abort` 排在提问被接受之后，停止后模型连接关闭且可继续提问。 | `src/agentClient.ts` 中停止与提问接受的竞争处理 |
-| R-04 侧栏恢复和会话重置 | `src/chatView.ts`、`src/protocol.ts`、`src/agentClient.ts` 的快照或新会话、`src/webview.ts` 的草稿或恢复 | 跑 `SESSION-01` 和 `E2E-03`。收起并重开保留本窗口历史与草稿，新会话清空历史。 | Webview 回收后的快照握手，`src/chatView.ts` 的 `ready` |
+| R-03 停止、重试和发送状态 | `src/session/chatSession.ts` 的轮次处理、停止或重试，`src/host/pi/piRpc.ts` 的命令链路，或 `src/webview.ts` 的发送控件 | 跑 `SESSION-01`、`SESSION-02` 和 `E2E-02`。等待 `agent_settled` 才恢复发送，`abort` 排在提问被接受之后，停止后模型连接关闭且可继续提问。 | `src/session/chatSession.ts` 中停止与提问接受的竞争处理 |
+| R-04 侧栏恢复和会话重置 | `src/chatView.ts`、`src/protocol.ts`、`src/session/chatSession.ts` 的快照或新会话、`src/webview.ts` 的草稿或恢复 | 跑 `SESSION-01` 和 `E2E-03`。收起并重开保留本窗口历史与草稿，新会话清空历史。 | Webview 回收后的快照握手，`src/chatView.ts` 的 `ready` |
 | R-05 选区和工作区边界 | `src/chatView.ts` 的选区、路径或工作目录，`src/extension.ts` 或 `package.json` 的工作区信任 | 跑 `E2E-01` 验证允许的选区和真实文件改动。边界逻辑有改动时，手动在多根工作区选中非 Pi 根目录的代码，确认提示出现且草稿未变。在受限工作区检查 Pi 不启动。 | `src/chatView.ts` 的工作区归属校验，扩展工作区信任声明 |
 | R-06 Markdown 输出 | `src/webview.ts` 的 Markdown、净化或链接，或 `src/chatView.ts` 的内容安全策略 | 跑 `E2E-01` 验证加粗、代码块和远程图片过滤。净化策略有改动时，为受影响的标签或链接增加回归用例，断言页面过滤后的结果。 | Webview 对模型输出应用内容净化 |
-| R-07 扩展命令、待答提示和错误 | `src/agentClient.ts` 的 `pickCommand`、待答表或 `extension_error`，`src/chatView.ts` 的命令选择器，`src/webview.ts` 的命令按钮或待答区，`src/protocol.ts` 的对应动作 | 跑 `AC-01`、`AC-02`、`AC-06`，并确认 `T036`、`T037` 仍通过。项目命令随 Pi 的项目信任出现或消失；同一条提示重复提交只写一帧、只出一条结果；失败命令显示带来源的错误，之后仍能提问。 | `tests/e2e/sidebar.test.ts` 的 `AC-01`～`AC-06` 与两次红灯修正 |
+| R-07 扩展命令、待答提示和错误 | `src/session/chatSession.ts` 的 `pickCommand`、待答表或 `extension_error`，`src/chatView.ts` 的命令选择器，`src/webview.ts` 的命令按钮或待答区，`src/protocol.ts` 的对应动作 | 跑 `AC-01`、`AC-02`、`AC-06`，并确认 `T036`、`T037` 仍通过。项目命令随 Pi 的项目信任出现或消失；同一条提示重复提交只写一帧、只出一条结果；失败命令显示带来源的错误，之后仍能提问。 | `tests/e2e/sidebar.test.ts` 的 `AC-01`～`AC-06` 与两次红灯修正 |
 
 选择示例。修改 `src/host/pi/piRpc.ts` 的分帧实现时选 R-02。修改 `src/webview.ts` 的草稿恢复时选 R-04，修改 Markdown 则选 R-06。修改 `package.json` 的侧栏注册或打包脚本时选 R-01。
 
-用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`，`SESSION-01`、`SESSION-02` 在 `tests/integration/agentClient.test.ts`，`E2E-01/02/03` 与桌面验收 `AC-01`～`AC-06` 在 `tests/e2e/sidebar.test.ts`，对话框真实 Pi 帧计数在 `tests/integration/piExtensionDialogs.test.ts`，命令与错误属性在 `tests/property/agentClient.test.ts`。
+用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`；`LAUNCH-01/02` 在 `tests/integration/piLauncher.test.ts`；`SESSION-01`～`SESSION-03`、`HISTORY-01`、`TRANSCRIPT-01` 在 `tests/integration/chatSession.test.ts`、`piSessionHistory.test.ts`、`transcript.test.ts`；属性在 `tests/property/chatSession.test.ts` 和 `transcript.test.ts`；`E2E-01/02/03` 与桌面验收 `AC-01`～`AC-06` 在 `tests/e2e/sidebar.test.ts`，`E2E-04`、`E2E-11` 在 `tests/e2e/session.test.ts`；对话框真实 Pi 帧计数在 `tests/integration/piExtensionDialogs.test.ts`。
 
 ## 属性测试
 

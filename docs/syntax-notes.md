@@ -38,7 +38,7 @@ let provider!: SomeProvider;
 
 不开断言的话，要么声明成 `| undefined` 再到处写 `?.`，要么多一个转发函数来绕开「先创建回调、后创建对象」的顺序问题。
 
-## try / catch（`src/agentClient.ts` 中的 `start()`）
+## try / catch（`src/session/chatSession.ts` 中的 `connect()`）
 
 语义：不是「预防错误」，而是**给错误画出逃跑路线**。`try` 里一旦 `throw`，同块剩下的代码立即作废，控制流跳到 `catch`。
 
@@ -146,7 +146,7 @@ try {
 
 - Pi 扩展要弹窗时在 RPC 流里发 `extension_ui_request`。`id` 区分每次请求，`method` 决定后面带哪些字段：`select` 带 `options`，`confirm` 带 `message`，`input` 带 `placeholder`，`editor` 带 `prefill`；这四种要答复，`notify` 和 `set_editor_text` 不需要。
 - 应答用同一个 `id`，字段跟着 method 走：`confirm` 用 `confirmed`，其余三种用 `value`，取消时写 `cancelled: true`。写错的字段 Pi 不会当成答复。
-- `src/host/pi/piRpc.ts` 的 `respond()` 只负责把这一帧写进 stdin。谁可以答、能答几次由 `src/agentClient.ts` 的 `dialogs` 表决定：`answerDialog()` 领取后立即删除，所以重复提交和未知 ID 都不会写第二帧。
+- `src/host/pi/piRpc.ts` 的 `respond()` 只负责把这一帧写进 stdin。谁可以答、能答几次由 `src/session/chatSession.ts` 的 `dialogs` 表决定：`answerDialog()` 领取后立即删除，所以重复提交和未知 ID 都不会写第二帧。
 
 ## `PassThrough` 与流式 UTF-8 解码
 
@@ -157,7 +157,7 @@ try {
 
 - `seed` 确定生成输入的顺序，`path` 定位缩减后的输入。`RPC-P01`、`T012` 和 `T037` 从 `FC_SEED` 和 `FC_PATH` 读取这两个值，重放同一个反例。
 
-## 手动结算的 Promise（`tests/property/agentClient.test.ts`）
+## 手动结算的 Promise（`tests/property/chatSession.test.ts`）
 
 ```ts
 function deferred<T>() {
@@ -179,7 +179,7 @@ function deferred<T>() {
 
 - `PiChatViewProvider` 不再自己 `createPiLauncher`。端口和打开终端的回调都由 `src/extension.ts` 组装后传入，侧栏只负责把页面动作转给会话。
 - `canOpenPiTerminal` 由侧栏在发送 `snapshot` 和 `status` 时按 `startupDiagnostic` 是否存在计算，页面只读这个字段决定按钮显隐。这样侧栏的按钮状态只有一个来源。
-- `open_pi_terminal` 先在宿主侧 `await agent.waitForExit()` 再调终端回调。失败的 RPC 子进程还占着工作目录时启动 Pi，会和它的退出过程抢同一份配置和会话文件。
+- `open_pi_terminal` 先在宿主侧 `await session.waitForExit()` 再调终端回调。失败的 RPC 子进程还占着工作目录时启动 Pi，会和它的退出过程抢同一份配置和会话文件。
 
 ## pi 事件
 
@@ -190,17 +190,17 @@ function deferred<T>() {
 ## `AgentPort` 与连接身份
 
 - `AgentPort.open()` 返回一条 `AgentConnection`。`src/host/pi/piAgent.ts` 在每次打开时创建新的 RPC 子进程，通过进程 IO 异步交付事件。
-- `await` 会让出执行权。`src/agentClient.ts` 在等待提问回执后，用 `===` 检查保存的连接对象是否仍是当前连接，然后才发送停止请求。断开时由会话通知页面保留草稿并解除发送锁。
+- `await` 会让出执行权。`src/session/chatSession.ts` 在等待提问回执后，用 `===` 检查保存的连接对象是否仍是当前连接，然后才发送停止请求。断开时由会话通知页面保留草稿并解除发送锁。
 - `AgentStartupFailure` 提供结构化的失败类型、stderr 和握手期 UI 方法。Pi 适配在 `get_state` 拒绝或发布进程退出事件前交付这些字段。现有 RPC 错误文本依次包含摘要、可选 UI 方法和 stderr，适配器按此顺序提取 stderr。
 
 ## 构造调用里的几种写法
 
-`new AgentClient(port, folder?.name, (message) => this.post(message))` 同时传了会话端口、工作区名称和消息回调。
+`new ChatSession({ workspace, history, initialTarget, openPort, remember, fileExists })` 用一个选项对象传入会话所需的一切。
 
-1. `new 类名(实参1, 实参2, 实参3)` —— 构造函数接收三个实参。
-2. `{ cwd, name }` 是对象字面量的**属性简写**，和 `{ cwd: cwd, name: name }` 等价。
-3. `(message) => this.post(message)` —— 箭头函数当参数传递。参数类型由 `AgentClient` 的构造函数签名推断，`this` 仍指向当前的 `PiChatViewProvider`。
-4. `constructor(private readonly port: AgentPort | undefined, ...)` —— **构造器参数属性**。TypeScript 会生成同名字段并用实参赋值。
+1. `new 类名(实参)` —— 构造函数只接收一个对象；新增选项时不用改调用处的参数顺序。
+2. `{ workspace, history }` 是对象字面量的**属性简写**，和 `{ workspace: workspace, history: history }` 等价。
+3. `openPort: launch && ((target) => createPiAgent(launch("rpc", target)))` —— 箭头函数当属性传递，`this` 不绑定到调用方。
+4. `constructor(private readonly session: ChatSession, ...)`（`src/chatView.ts`）—— **构造器参数属性**。TypeScript 会生成同名字段并用实参赋值。
 
 ## TypeScript 悬停提示
 
