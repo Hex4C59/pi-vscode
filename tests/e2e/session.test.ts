@@ -120,3 +120,90 @@ scenario("E2E-11", "原会话文件缺失时接续最近会话并给出说明", 
     expect(added.filter((notification) => notification.severity === "error")).toEqual([]);
   });
 });
+
+scenario("E2E-05", "新建会话后从选择器恢复旧会话", async ({ ui, desktop, step }) => {
+  let firstId = "";
+  let firstPath = "";
+
+  await step("在会话 A 留下记录并新建空会话", async () => {
+    await sendPrompt(ui, "E2E 会话 A");
+    firstId = await sessionId(ui);
+    const sessions = await listPiSessions(desktop);
+    const current = sessions.find((session) => session.id === firstId);
+    expect(current, JSON.stringify(sessions)).toBeTruthy();
+    firstPath = current!.path;
+
+    await ui.click("#new-session");
+    await until("新会话 ID 改变且历史为空", async () => {
+      const current = await ui.session();
+      return (
+        current.id !== firstId &&
+        (await ui.view(`d.querySelector('#entries')?.children.length === 0`))
+      );
+    });
+  });
+
+  await step("从选择器选回会话 A 并继续写入", async () => {
+    await ui.openSessionPicker();
+    const items = await ui.quickPickItems();
+    expect(
+      items.some((item) => item.label === "E2E 会话 A"),
+      JSON.stringify(items),
+    ).toBe(true);
+    await ui.selectQuickPick("E2E 会话 A");
+    await until("侧栏切回会话 A", async () => (await ui.session()).id === firstId);
+    expect(await ui.view(`d.querySelector('#entries')?.textContent`)).toContain("E2E 会话 A");
+    const sessions = await listPiSessions(desktop);
+    expect(sessions.find((session) => session.id === firstId)?.path).toBe(firstPath);
+    await sendPrompt(ui, "E2E 恢复后继续");
+    expect(await readFile(firstPath, "utf8")).toContain("E2E 恢复后继续");
+  });
+});
+
+scenario("E2E-06", "切换会话后只显示目标记录并写入目标文件", async ({ ui, desktop, step }) => {
+  let aId = "";
+  let aPath = "";
+  let bId = "";
+  let bPath = "";
+
+  await step("准备两条历史不同的会话 A 和 B", async () => {
+    await sendPrompt(ui, "E2E 会话 A");
+    aId = await sessionId(ui);
+    const sessionsA = await listPiSessions(desktop);
+    const a = sessionsA.find((session) => session.id === aId);
+    expect(a, JSON.stringify(sessionsA)).toBeTruthy();
+    aPath = a!.path;
+
+    await ui.click("#new-session");
+    await until("进入新的空会话", async () => (await ui.session()).id !== aId);
+    await sendPrompt(ui, "E2E 会话 B");
+    bId = await sessionId(ui);
+    const sessionsB = await listPiSessions(desktop);
+    const b = sessionsB.find((session) => session.id === bId);
+    expect(b, JSON.stringify(sessionsB)).toBeTruthy();
+    bPath = b!.path;
+    expect(await ui.view(`d.querySelector('#entries')?.textContent`)).toContain("E2E 会话 B");
+  });
+
+  await step("切到 A 并确认历史和写入目标", async () => {
+    await ui.openSessionPicker();
+    const items = await ui.quickPickItems();
+    expect(
+      items.some((item) => item.label === "E2E 会话 A"),
+      JSON.stringify(items),
+    ).toBe(true);
+    await ui.selectQuickPick("E2E 会话 A");
+    await until("侧栏切回会话 A", async () => (await ui.session()).id === aId);
+    const entries = await ui.view<string>(`d.querySelector('#entries')?.textContent ?? ''`);
+    expect(entries).toContain("E2E 会话 A");
+    expect(entries).not.toContain("E2E 会话 B");
+    const sessions = await listPiSessions(desktop);
+    expect(sessions.find((session) => session.id === aId)?.path).toBe(aPath);
+
+    const bBefore = await readFile(bPath, "utf8");
+    await sendPrompt(ui, "E2E 切换后写入 A");
+    expect(await readFile(aPath, "utf8")).toContain("E2E 切换后写入 A");
+    expect(await readFile(bPath, "utf8")).toBe(bBefore);
+    expect(bId).not.toBe(aId);
+  });
+});

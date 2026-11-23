@@ -541,3 +541,225 @@ test("T037 extension_error 可见并保留来源，handled 后仍可继续提问
     },
   );
 });
+
+type SwitchSession = { id: string; path: string; entries: string[] };
+
+/** 切换可控的端口，用来生成串行、取消、断开和重连顺序。 */
+function createSwitchFixture(initial: "a" | "b") {
+  const a: SwitchSession = { id: "session-a", path: "/sessions/a.jsonl", entries: ["A"] };
+  const b: SwitchSession = { id: "session-b", path: "/sessions/b.jsonl", entries: ["B"] };
+  let current = initial === "a" ? a : b;
+  let emit: (event: AgentEvent) => void = () => {};
+  const switchCalls: string[] = [];
+  const pending: Array<{ path: string; resolve: (value: { cancelled: boolean }) => void }> = [];
+  const openTargets: string[] = [];
+  const prompts: string[] = [];
+  const listCalls: number[] = [];
+  let newCalls = 0;
+  let disposed = 0;
+
+  const history = (session: SwitchSession) => {
+    const entries = session.entries.map((text, index) => ({
+      type: "message" as const,
+      id: `${session.id}-${index}`,
+      parentId: index ? `${session.id}-${index - 1}` : null,
+      message: { role: "user" as const, text },
+    }));
+    return { entries, leafId: entries.at(-1)?.id ?? null };
+  };
+  const connection: AgentConnection = {
+    getState: () =>
+      Promise.resolve({
+        model: { provider: "fixture", id: "local" },
+        sessionId: current.id,
+        sessionFile: current.path,
+      }),
+    getEntries: () => Promise.resolve(history(current)),
+    switchSession(path) {
+      switchCalls.push(path);
+      return new Promise((resolve) => pending.push({ path, resolve }));
+    },
+    setSessionName: () => Promise.resolve(),
+    listCommands: () => Promise.resolve([]),
+    submitPrompt(text) {
+      prompts.push(text);
+      return Promise.resolve("handled");
+    },
+    stop: () => Promise.resolve(),
+    newSession() {
+      newCalls += 1;
+      current = { id: "session-empty", path: "/sessions/empty.jsonl", entries: [] };
+      return Promise.resolve({ cancelled: false });
+    },
+    listModels: () => Promise.resolve([]),
+    setModel: (model) => Promise.resolve(model),
+    answerDialog: () => undefined,
+    dispose() {
+      disposed += 1;
+      return Promise.resolve();
+    },
+  };
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/workspace" },
+    history: {
+      list() {
+        listCalls.push(Date.now());
+        return Promise.resolve(
+          [a, b].map((item) => ({
+            path: item.path,
+            id: item.id,
+            firstMessage: item.entries[0],
+            messageCount: item.entries.length,
+            modified: new Date(0).toISOString(),
+          })),
+        );
+      },
+    },
+    initialTarget: { kind: "file", path: a.path },
+    openPort: (target) => {
+      openTargets.push(target.kind === "file" ? target.path : target.kind);
+      return {
+        open(onEvent) {
+          emit = onEvent;
+          return connection;
+        },
+      };
+    },
+    remember: () => {},
+  });
+  const messages: SessionUpdate[] = [];
+  session.subscribe((message) => messages.push(structuredClone(message)));
+  return {
+    session,
+    messages,
+    a,
+    b,
+    switchCalls,
+    listCalls,
+    prompts,
+    openTargets,
+    newCalls: () => newCalls,
+    disposed: () => disposed,
+    emit: (event: AgentEvent) => emit(event),
+    resolveSwitch: (index: number, cancelled: boolean, apply = !cancelled) => {
+      const request = pending[index];
+      const target = [a, b].find((item) => item.path === request.path);
+      if (apply && target) current = target;
+      request.resolve({ cancelled });
+    },
+  };
+}
+
+const switchPlans = fc.record({
+  target: fc.constantFrom("a" as const, "b" as const),
+  cancel: fc.boolean(),
+  secondPick: fc.boolean(),
+  send: fc.boolean(),
+  newSession: fc.boolean(),
+  disconnect: fc.boolean(),
+  reconnect: fc.boolean(),
+});
+
+test("SESSION-P01 切换串行、取消保留快照，重连使用最后目标", async () => {
+  const seed = process.env.FC_SEED;
+  const path = process.env.FC_PATH;
+  await fc.assert(
+    fc.asyncProperty(
+      switchPlans,
+      async ({ target, cancel, secondPick, send, newSession, disconnect, reconnect }) => {
+        const initial = target === "a" ? "b" : "a";
+        const fixture = createSwitchFixture(initial);
+        const { session, messages } = fixture;
+        const initialSession = fixture[initial];
+        const targetSession = fixture[target];
+        try {
+          await session.connect();
+          const choosing = session.pickSession(async (sessions) =>
+            sessions.find((item) => item.id === targetSession.id),
+          );
+          await flushIo();
+          expect(fixture.switchCalls).toEqual([targetSession.path]);
+
+          if (secondPick) await session.pickSession(async () => undefined);
+          if (send) await session.submitPrompt("切换中不能发送");
+          if (newSession) await session.newSession();
+          expect(fixture.listCalls).toHaveLength(1);
+          expect(fixture.switchCalls).toHaveLength(1);
+          expect(fixture.newCalls()).toBe(0);
+          expect(fixture.prompts).toEqual([]);
+          if (send)
+            expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
+              type: "prompt_result",
+              accepted: false,
+            });
+
+          if (disconnect) {
+            fixture.emit({ type: "process_exit", message: "Pi 进程退出（0）。" });
+            fixture.resolveSwitch(0, false, false);
+            await choosing;
+            expect(await snapshotSession(session)).toMatchObject({
+              phase: "offline",
+              id: initialSession.id,
+              entries: initialSession.entries,
+            });
+            if (reconnect) {
+              await session.connect();
+              expect(fixture.openTargets.at(-1)).toBe(initialSession.path);
+              expect(await snapshotSession(session)).toMatchObject({ id: initialSession.id });
+            }
+            return;
+          }
+
+          fixture.resolveSwitch(0, cancel);
+          await choosing;
+          const expected = cancel ? initialSession : targetSession;
+          expect(await snapshotSession(session)).toMatchObject({
+            phase: "idle",
+            id: expected.id,
+            entries: expected.entries,
+          });
+
+          const after = session.submitPrompt("切换后");
+          await after;
+          expect(fixture.prompts).toEqual(["切换后"]);
+          expect(await snapshotSession(session)).toMatchObject({
+            id: expected.id,
+            entries: [...expected.entries, "切换后"],
+          });
+
+          if (reconnect) {
+            fixture.emit({ type: "process_exit", message: "Pi 进程退出（0）。" });
+            await session.connect();
+            expect(fixture.openTargets.at(-1)).toBe(expected.path);
+            expect(await snapshotSession(session)).toMatchObject({ id: expected.id });
+          }
+        } finally {
+          session.dispose();
+        }
+      },
+    ),
+    {
+      numRuns: 300,
+      seed: seed === undefined ? undefined : Number(seed),
+      path,
+      endOnFailure: path !== undefined,
+    },
+  );
+});
+
+async function snapshotSession(session: ChatSession) {
+  const messages: SessionUpdate[] = [];
+  const unsubscribe = session.subscribe((message) => messages.push(message));
+  session.snapshot();
+  unsubscribe();
+  const snapshot = messages.at(-1);
+  return snapshot?.type === "snapshot"
+    ? {
+        phase: snapshot.status.phase,
+        id: snapshot.status.session?.id,
+        entries: snapshot.entries.flatMap((entry) =>
+          entry.kind === "user" || entry.kind === "assistant" ? [entry.text] : [],
+        ),
+      }
+    : undefined;
+}

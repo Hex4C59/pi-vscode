@@ -127,6 +127,25 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
       case "new_session":
         void this.session.newSession();
         break;
+      case "pick_session":
+        void this.session.pickSession(async (sessions) => {
+          if (!sessions.length) {
+            void vscode.window.showInformationMessage("还没有可恢复的 Pi 会话。");
+            return undefined;
+          }
+          const items = sessions.map((session) => ({
+            label: session.name || session.firstMessage || "未命名会话",
+            description: session.name ? session.firstMessage : undefined,
+            detail: `${session.id} · ${new Date(session.modified).toLocaleString()}`,
+            session,
+          }));
+          const item = await vscode.window.showQuickPick(items, {
+            placeHolder: "选择 Pi 会话",
+            matchOnDescription: true,
+          });
+          return item?.session;
+        });
+        break;
       case "pick_model":
         void this.session.pickModel(async (models) => {
           const items = models.map((model) => ({

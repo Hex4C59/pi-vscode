@@ -284,6 +284,7 @@ composer.onsubmit = (event) => {
 attach.onclick = () => vscode.postMessage({ type: "attach_selection" });
 command.onclick = () => vscode.postMessage({ type: "pick_command" });
 model.onclick = () => vscode.postMessage({ type: "pick_model" });
+session.onclick = () => vscode.postMessage({ type: "pick_session" });
 newSession.onclick = () => vscode.postMessage({ type: "new_session" });
 stop.onclick = () => vscode.postMessage({ type: "stop" });
 connect.onclick = () => vscode.postMessage({ type: "connect" });

@@ -9,7 +9,7 @@ import type {
   AgentUiRequest,
   PromptDisposition,
 } from "./agentPort";
-import type { SessionHistory, SessionTarget } from "./sessionHistory";
+import type { SessionHistory, SessionSummary, SessionTarget } from "./sessionHistory";
 import { Transcript, type TranscriptEntry } from "./transcript";
 
 export type SessionDialog = { id: string; title: string } & (
@@ -161,13 +161,25 @@ export class ChatSession {
     await this.whileIdle(async (connection) => {
       const { cancelled } = await connection.newSession();
       if (cancelled || this.connection !== connection) return;
-      const state = await connection.getState();
+      await this.syncSession(connection);
+    });
+  }
+
+  /** 选择一条已保存会话并在空闲时切换。 */
+  async pickSession(pick: (sessions: SessionSummary[]) => Promise<SessionSummary | undefined>) {
+    await this.whileIdle(async (connection) => {
+      const sessions = (await this.options.history?.list()) ?? [];
       if (this.connection !== connection) return;
-      const history = await connection.getEntries();
-      if (this.connection !== connection) return;
-      this.applyState(state);
-      this.transcript.replace(history);
-      this.publishSnapshot();
+      const chosen = await pick(sessions);
+      if (!chosen || this.connection !== connection) return;
+      await this.switchWith(connection, chosen.path, chosen.id);
+    });
+  }
+
+  /** 按文件路径切换会话，供测试和后续工作台入口复用。 */
+  async switchTo(sessionPath: string, sessionId?: string) {
+    await this.whileIdle(async (connection) => {
+      await this.switchWith(connection, sessionPath, sessionId);
     });
   }
 
@@ -247,6 +259,24 @@ export class ChatSession {
     } catch (error) {
       this.commandFailed(connection, error);
     }
+  }
+
+  private async syncSession(connection: AgentConnection) {
+    const state = await connection.getState();
+    if (this.connection !== connection) return;
+    const history = await connection.getEntries();
+    if (this.connection !== connection) return;
+    this.applyState(state);
+    this.transcript.replace(history);
+    this.publishSnapshot();
+  }
+
+  private async switchWith(connection: AgentConnection, path: string, id?: string) {
+    if (this.target.kind === "file" && this.target.path === path) return;
+    if (id && this.status.session?.id === id) return;
+    const { cancelled } = await connection.switchSession(path);
+    if (cancelled || this.connection !== connection) return;
+    await this.syncSession(connection);
   }
 
   private applyState(state: Awaited<ReturnType<AgentConnection["getState"]>>) {

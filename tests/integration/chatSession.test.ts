@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { expect, test, vi } from "vitest";
 import { createPiAgent } from "../../src/host/pi/piAgent";
 import { ChatSession, type SessionStatus, type SessionUpdate } from "../../src/session/chatSession";
+import type { AgentConnection, AgentEvent, AgentPort } from "../../src/session/agentPort";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -276,3 +277,206 @@ test.each([
     }
   },
 );
+
+type SessionFixture = { id: string; path: string; entries: string[] };
+
+/** 可控端口：切换请求可以挂起，用来观察串行和过期结果。 */
+function createSwitchFixture() {
+  const a: SessionFixture = { id: "session-a", path: "/sessions/a.jsonl", entries: ["A 的记录"] };
+  const b: SessionFixture = { id: "session-b", path: "/sessions/b.jsonl", entries: ["B 的记录"] };
+  const empty: SessionFixture = { id: "session-empty", path: "/sessions/empty.jsonl", entries: [] };
+  let current = a;
+  let emit: (event: AgentEvent) => void = () => {};
+  const switchCalls: string[] = [];
+  const pendingSwitches: Array<{
+    path: string;
+    resolve: (result: { cancelled: boolean }) => void;
+  }> = [];
+  const prompts: string[] = [];
+  const acceptances: Array<(disposition: "started" | "handled") => void> = [];
+  const listCalls: number[] = [];
+  const remembers: string[] = [];
+  let newCalls = 0;
+  let disposed = 0;
+
+  const history = (session: SessionFixture) => {
+    const entries = session.entries.map((text, index) => ({
+      type: "message" as const,
+      id: `${session.id}-${index}`,
+      parentId: index ? `${session.id}-${index - 1}` : null,
+      message: { role: "user" as const, text },
+    }));
+    return { entries, leafId: entries.at(-1)?.id ?? null };
+  };
+
+  const connection: AgentConnection = {
+    getState: () =>
+      Promise.resolve({
+        model: { provider: "fixture", id: "local" },
+        sessionId: current.id,
+        sessionFile: current.path,
+      }),
+    getEntries: () => Promise.resolve(history(current)),
+    switchSession(path) {
+      switchCalls.push(path);
+      return new Promise((resolve) => pendingSwitches.push({ path, resolve }));
+    },
+    setSessionName: () => Promise.resolve(),
+    listCommands: () => Promise.resolve([]),
+    submitPrompt(text) {
+      prompts.push(text);
+      return new Promise((resolve) => acceptances.push(resolve));
+    },
+    stop: () => Promise.resolve(),
+    newSession() {
+      newCalls += 1;
+      current = empty;
+      return Promise.resolve({ cancelled: false });
+    },
+    listModels: () => Promise.resolve([]),
+    setModel: (model) => Promise.resolve(model),
+    answerDialog: () => undefined,
+    dispose() {
+      disposed += 1;
+      return Promise.resolve();
+    },
+  };
+  const port: AgentPort = {
+    open(onEvent) {
+      emit = onEvent;
+      return connection;
+    },
+  };
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/workspace" },
+    history: {
+      list() {
+        listCalls.push(Date.now());
+        return Promise.resolve(
+          [a, b].map((item) => ({
+            path: item.path,
+            id: item.id,
+            firstMessage: item.entries[0] ?? "",
+            messageCount: item.entries.length,
+            modified: new Date(0).toISOString(),
+          })),
+        );
+      },
+    },
+    initialTarget: { kind: "file", path: a.path },
+    openPort: () => port,
+    remember: (target) => remembers.push(JSON.stringify(target)),
+  });
+  const messages: SessionUpdate[] = [];
+  session.subscribe((message) => messages.push(structuredClone(message)));
+  return {
+    session,
+    messages,
+    port: {
+      emit: (event: AgentEvent) => emit(event),
+      acceptPrompts: () => acceptances.shift()?.("started"),
+      resolveSwitch: (index: number, cancelled = false) => {
+        const pending = pendingSwitches[index];
+        const target = [a, b, empty].find((item) => item.path === pending.path);
+        if (!cancelled && target) current = target;
+        pending.resolve({ cancelled });
+      },
+    },
+    switchCalls,
+    prompts,
+    listCalls,
+    remembers,
+    calls: () => ({ newCalls, disposed }),
+  };
+}
+
+test("SESSION-04 新建后恢复旧会话，切换串行且旧结果不写新快照", async () => {
+  const fixture = createSwitchFixture();
+  const { session, messages } = fixture;
+  try {
+    await session.connect();
+    expect(await sessionSnapshot(session)).toMatchObject({
+      session: { id: "session-a" },
+      entries: ["A 的记录"],
+    });
+
+    await session.newSession();
+    expect(await sessionSnapshot(session)).toMatchObject({
+      session: { id: "session-empty" },
+      entries: [],
+    });
+    expect(fixture.calls().newCalls).toBe(1);
+
+    const choosing = session.pickSession(async (sessions) => {
+      expect(sessions.map((item) => item.id)).toEqual(["session-a", "session-b"]);
+      return sessions[0];
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fixture.switchCalls).toEqual(["/sessions/a.jsonl"]);
+
+    // 打开选择器和切换挂起期间，第二个操作不能写向 Pi。
+    const secondPick = session.pickSession(async () => undefined);
+    await session.newSession();
+    await session.submitPrompt("working 时不能发送");
+    expect(fixture.switchCalls).toHaveLength(1);
+    expect(fixture.listCalls).toHaveLength(1);
+    expect(fixture.calls().newCalls).toBe(1);
+    expect(fixture.prompts).toEqual([]);
+    expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
+      type: "prompt_result",
+      accepted: false,
+    });
+    await secondPick;
+
+    fixture.port.resolveSwitch(0);
+    await choosing;
+    expect(await sessionSnapshot(session)).toMatchObject({
+      session: { id: "session-a" },
+      entries: ["A 的记录"],
+    });
+
+    // 已在当前会话时不再写一次切换。
+    await session.switchTo("/sessions/a.jsonl", "session-a");
+    expect(fixture.switchCalls).toHaveLength(1);
+
+    const next = session.submitPrompt("下一条");
+    fixture.port.acceptPrompts();
+    await next;
+    fixture.port.emit({ type: "agent_settled", aborted: false });
+    expect(fixture.prompts).toEqual(["下一条"]);
+
+    // 切换期间断开，迟到的结果不能替换当前快照。
+    expect((await sessionSnapshot(session))?.phase).toBe("idle");
+    const stale = session.switchTo("/sessions/b.jsonl", "session-b");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fixture.switchCalls).toEqual(["/sessions/a.jsonl", "/sessions/b.jsonl"]);
+    session.dispose();
+    fixture.port.resolveSwitch(1);
+    await stale;
+    session.snapshot();
+    expect(await sessionSnapshot(session)).toMatchObject({
+      session: { id: "session-a" },
+      entries: ["A 的记录", "下一条"],
+    });
+    expect(fixture.calls().disposed).toBe(1);
+  } finally {
+    session.dispose();
+  }
+});
+
+async function sessionSnapshot(session: ChatSession) {
+  const messages: SessionUpdate[] = [];
+  const unsubscribe = session.subscribe((message) => messages.push(message));
+  session.snapshot();
+  unsubscribe();
+  const snapshot = messages.at(-1);
+  return snapshot?.type === "snapshot"
+    ? {
+        phase: snapshot.status.phase,
+        session: snapshot.status.session,
+        entries: snapshot.entries.flatMap((entry) =>
+          entry.kind === "user" || entry.kind === "assistant" ? [entry.text] : [],
+        ),
+      }
+    : undefined;
+}
