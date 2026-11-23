@@ -24,6 +24,13 @@ export type WorkbenchNotification = {
   message: string;
 };
 
+/** 侧栏顶部显示的会话标题、标识和可见文本。 */
+export type SessionView = {
+  text: string;
+  id: string;
+  name: string;
+};
+
 /** 侧栏发出的提问结果，用来确认下一条提问已被接受。 */
 export type PromptResult = { accepted: boolean };
 
@@ -40,11 +47,15 @@ function countNotifications(list: WorkbenchNotification[]) {
 }
 
 export function workbench(cdp: Cdp, page: string) {
-  let pane: { sessionId: string };
+  let pane: { sessionId: string } | undefined;
   const main = <T>(expression: string) => cdp.read<T>(page, expression);
+  const paneSession = () => {
+    if (!pane) throw new Error("侧栏尚未附着");
+    return pane.sessionId;
+  };
   const view = <T>(expression: string) =>
     cdp.read<T>(
-      pane.sessionId,
+      paneSession(),
       `(() => {
     const d = document.querySelector('#active-frame')?.contentDocument ?? document;
     return (${expression});
@@ -112,15 +123,79 @@ export function workbench(cdp: Cdp, page: string) {
         return bar?.checkVisibility() && bar.innerText.split('\\n').some(line => line.trim().toLowerCase() === 'pi');
       })()`),
     );
-    if (pane)
-      await cdp
-        .command("Target.detachFromTarget", { sessionId: pane.sessionId })
-        .catch(() => undefined);
     pane = await cdp.attach(
       "Pi Webview",
       (target) =>
         target.url.includes("vscode-webview") && target.url.includes("extensionId=local.pi-vscode"),
     );
+  }
+
+  /** 重新附着工作台，供窗口重载后继续读页面。 */
+  async function attachWorkbench() {
+    const attached = await cdp.attach(
+      "VS Code 工作台",
+      (target) => target.type === "page" && target.url.includes("workbench"),
+    );
+    page = attached.sessionId;
+    await until(
+      "工作台重载完成",
+      () => main(`!!document.querySelector('.monaco-workbench')`),
+      20_000,
+    );
+  }
+
+  /** 执行窗口重载并重新附着，收起侧栏不能代替这一步。 */
+  async function reloadWindow() {
+    await quickPick("Developer: Reload Window", "Reload Window");
+    // 旧页面会话在导航时失效，等扩展宿主和渲染页面重新出现后再继续。
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (pane) {
+      await cdp
+        .command("Target.detachFromTarget", { sessionId: pane.sessionId })
+        .catch(() => undefined);
+      pane = undefined;
+    }
+    await attachWorkbench();
+  }
+
+  /** 读取当前会话的标题、ID 和按钮文本。 */
+  function session() {
+    return view<SessionView>(`(() => {
+      const el = d.querySelector('#session');
+      return {
+        text: el?.textContent?.trim() ?? '',
+        id: el?.dataset.sessionId ?? '',
+        name: el?.dataset.sessionName ?? '',
+      };
+    })()`);
+  }
+
+  /** 打开会话选择器。 */
+  async function openSessionPicker() {
+    const location = await locate("#session");
+    await mouse(location.x, location.y, paneSession());
+    await until("会话选择器打开", quickPickOpen);
+  }
+
+  /** 等待输入框出现并改写内容，用于会话改名。 */
+  async function typeInInputBox(text: string) {
+    const input = await until("输入框打开", () =>
+      main<{ x: number; y: number } | undefined>(`(() => {
+        const widget = document.querySelector('${quickInput}');
+        if (!widget?.checkVisibility()) return;
+        const box = widget.querySelector('.quick-input-box input')?.getBoundingClientRect();
+        if (!box) return;
+        return { x: box.x + 20, y: box.y + box.height / 2 };
+      })()`),
+    );
+    await mouse(input.x, input.y);
+    await key("a", "KeyA", 65, modifier);
+    await cdp.command("Input.insertText", { text }, page);
+  }
+
+  /** 提交当前输入框。 */
+  async function submitInputBox() {
+    await key("Enter", "Enter", 13);
   }
 
   /** 等待侧栏显示指定模型且控件可操作。 */
@@ -280,6 +355,11 @@ export function workbench(cdp: Cdp, page: string) {
     recordNotifications,
     watchPromptResults,
     lastPromptResult,
+    session,
+    openSessionPicker,
+    typeInInputBox,
+    submitInputBox,
+    reloadWindow,
     async openSidebar() {
       await showSidebar();
       await waitForModel();
@@ -334,18 +414,18 @@ export function workbench(cdp: Cdp, page: string) {
     },
     async click(selector: string, label?: string) {
       const location = await locate(selector, label);
-      await mouse(location.x, location.y, pane.sessionId);
+      await mouse(location.x, location.y, paneSession());
     },
     /** 在同一位置连点两次，第二次用来模拟提示消失前的重复提交。 */
     async clickTwice(selector: string, label?: string) {
       const location = await locate(selector, label);
-      await mouse(location.x, location.y, pane.sessionId);
-      await mouse(location.x, location.y, pane.sessionId);
+      await mouse(location.x, location.y, paneSession());
+      await mouse(location.x, location.y, paneSession());
     },
     async type(text: string) {
-      await cdp.command("Input.insertText", { text }, pane.sessionId);
+      await cdp.command("Input.insertText", { text }, paneSession());
     },
-    endOfDraft: () => key("End", "End", 35, 2, pane.sessionId),
-    enter: () => key("Enter", "Enter", 13, 0, pane.sessionId),
+    endOfDraft: () => key("End", "End", 35, 2, paneSession()),
+    enter: () => key("Enter", "Enter", 13, 0, paneSession()),
   };
 }

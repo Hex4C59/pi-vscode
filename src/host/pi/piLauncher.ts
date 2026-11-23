@@ -1,6 +1,7 @@
 // Pi 启动参数：为侧栏 RPC 和原生终端定位同一个随包 CLI。
-import { accessSync, constants, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
+import type { SessionTarget } from "../../session/sessionHistory";
 
 /** 一次 Pi 启动所用的程序、参数、目录和环境。 */
 export interface PiLaunch {
@@ -45,17 +46,31 @@ export function resolvePiCli(extensionPath: string): string {
   return resolve(packageRoot, manifest.bin.pi);
 }
 
+/** RPC 可按会话目标恢复，原生终端继续沿用原来的临时会话参数。 */
+export interface PiLauncher {
+  (mode: "rpc", target?: SessionTarget): PiLaunch;
+  (mode: "tui"): PiLaunch;
+}
+
+/** 把恢复目标换成 Pi 的会话启动参数。 */
+function sessionArgs(target: SessionTarget | undefined): string[] {
+  if (target?.kind === "file")
+    return existsSync(target.path) ? ["--session", target.path] : ["--continue"];
+  if (target?.kind === "id") return ["--session-id", target.id];
+  return ["--continue"];
+}
+
 /** 为同一个工作区生成共享 Node、CLI 和环境的 RPC 与终端启动参数。 */
-export function createPiLauncher(
-  extensionPath: string,
-  cwd: string,
-): (mode: "rpc" | "tui") => PiLaunch {
+export function createPiLauncher(extensionPath: string, cwd: string): PiLauncher {
   const env = { ...process.env };
   const nodePath = resolveNode(env);
   const cliPath = resolvePiCli(extensionPath);
-  return (mode) => ({
+  return (mode: "rpc" | "tui", target?: SessionTarget) => ({
     nodePath,
-    args: mode === "rpc" ? [cliPath, "--mode", "rpc", "--no-session"] : [cliPath, "--no-session"],
+    args:
+      mode === "rpc"
+        ? [cliPath, "--mode", "rpc", ...sessionArgs(target)]
+        : [cliPath, "--no-session"],
     cwd,
     env: { ...env },
   });

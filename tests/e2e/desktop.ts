@@ -106,8 +106,28 @@ export async function createDesktop(options: DesktopOptions = {}) {
   let page: string | undefined;
   let installedLog = "";
 
+  // 窗口重载会换掉渲染页面的 CDP session，截图前重新解析当前工作台。
+  async function currentPage() {
+    if (!cdp) throw new Error("编辑器尚未启动");
+    if (page) {
+      try {
+        await cdp.read(page, "1");
+        return page;
+      } catch {
+        // 旧 session 已随窗口重载失效。
+      }
+    }
+    const attached = await cdp.attach(
+      "VS Code 工作台",
+      (target) => target.type === "page" && target.url.includes("workbench"),
+    );
+    page = attached.sessionId;
+    return page;
+  }
+
   return {
     workspace,
+    agentDir: agent,
     model,
     async start() {
       await Promise.all([
@@ -197,12 +217,12 @@ export async function createDesktop(options: DesktopOptions = {}) {
     },
     /** 截当前工作台画面，供人工核对侧栏和终端界面。 */
     async screenshot(directory: string, name: string) {
-      if (!cdp || !page) throw new Error("编辑器尚未启动");
+      if (!cdp) throw new Error("编辑器尚未启动");
       await mkdir(directory, { recursive: true });
       const { data } = await cdp.command<{ data: string }>(
         "Page.captureScreenshot",
         { format: "png", fromSurface: true },
-        page,
+        await currentPage(),
       );
       await writeFile(join(directory, name), Buffer.from(data, "base64"));
       return name;
@@ -224,12 +244,12 @@ export async function createDesktop(options: DesktopOptions = {}) {
       }
       await writeFile(join(directory, "desktop.log"), logs.join("\n\n"));
       artifacts.push("desktop.log");
-      if (cdp && page) {
+      if (cdp) {
         try {
           const { data } = await cdp.command<{ data: string }>(
             "Page.captureScreenshot",
             { format: "png", fromSurface: true },
-            page,
+            await currentPage(),
           );
           await writeFile(join(directory, "failure.png"), Buffer.from(data, "base64"));
           artifacts.push("failure.png");

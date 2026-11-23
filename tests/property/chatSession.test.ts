@@ -1,9 +1,8 @@
-// 会话属性测试：用可控连接生成轮次事件，验证接受、收尾与断开的顺序。
+// 会话属性测试：用可控连接生成轮次和会话事件，验证状态与快照时序。
 import { setImmediate as flushIo } from "node:timers/promises";
 import fc from "fast-check";
 import { expect, test } from "vitest";
-import { AgentClient } from "../../src/agentClient";
-import type { ChatStatus, HostToWebview } from "../../src/protocol";
+import { ChatSession, type SessionStatus, type SessionUpdate } from "../../src/session/chatSession";
 import type {
   AgentConnection,
   AgentEvent,
@@ -13,7 +12,11 @@ import type {
   PromptDisposition,
 } from "../../src/session/agentPort";
 
-const idleState: AgentState = { model: { provider: "fixture", id: "local" } };
+const idleState: AgentState = {
+  model: { provider: "fixture", id: "local" },
+  sessionId: "fixture-session",
+  sessionFile: "/fixture/session.jsonl",
+};
 const scenarios = fc.record({
   text: fc.string({ unit: "grapheme", maxLength: 16 }),
   retryDelays: fc.array(fc.integer({ min: 1, max: 3_000 }), { maxLength: 2 }),
@@ -26,6 +29,17 @@ type Deferred<T> = {
   resolve: (value: T) => void;
   reject: (error: Error) => void;
 };
+
+function createSession(port: AgentPort, messages: SessionUpdate[]) {
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/fixture" },
+    initialTarget: { kind: "continue" },
+    openPort: () => port,
+    remember: () => {},
+  });
+  session.subscribe((message) => messages.push(structuredClone(message)));
+  return session;
+}
 
 function deferred<T>() {
   let resolve: (value: T) => void = () => {};
@@ -50,6 +64,18 @@ function createPort() {
     getState() {
       calls.push({ op: "get_state" });
       return state.promise;
+    },
+    getEntries() {
+      calls.push({ op: "get_entries" });
+      return Promise.resolve({ entries: [], leafId: null });
+    },
+    switchSession(path) {
+      calls.push({ op: "switch_session" });
+      return Promise.resolve({ cancelled: path === "cancel" });
+    },
+    setSessionName(name) {
+      calls.push({ op: "set_session_name", text: name });
+      return Promise.resolve();
     },
     listCommands() {
       calls.push({ op: "get_commands" });
@@ -127,9 +153,9 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
   await fc.assert(
     fc.asyncProperty(scenarios, async ({ text, retryDelays, action, insertion }) => {
       const port = createPort();
-      const messages: HostToWebview[] = [];
-      const agent = new AgentClient(port.port, "fixture", (message) => messages.push(message));
-      const expectPhase = (phase: ChatStatus["phase"], checkpoint: string) => {
+      const messages: SessionUpdate[] = [];
+      const agent = createSession(port.port, messages);
+      const expectPhase = (phase: SessionStatus["phase"], checkpoint: string) => {
         agent.snapshot();
         expect(messages.at(-1), checkpoint).toMatchObject({ type: "snapshot", status: { phase } });
       };
@@ -137,7 +163,7 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
       const expectAccepted = () =>
         expect(messages.at(-1)).toEqual({ type: "prompt_result", accepted: true });
       const send = (message: string) => {
-        const operation = agent.prompt(message);
+        const operation = agent.submitPrompt(message);
         operations.push(operation);
         return operation;
       };
@@ -145,15 +171,16 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
       const endRun = (error?: string) => port.emit({ type: "assistant_end", text: "", error });
 
       try {
-        const starting = agent.start();
+        const starting = agent.connect();
         operations.push(starting);
         expect(port.commands()).toEqual(["get_state"]);
         port.resolveState();
         await starting;
+        expect(port.commands()).toEqual(["get_state", "get_entries"]);
         expectPhase("idle", "握手完成");
 
         const prompting = send(`问题 ${text}`);
-        const initialCommands = ["get_state", "prompt"];
+        const initialCommands = ["get_state", "get_entries", "prompt"];
         expect(port.commands()).toEqual(initialCommands);
         type Checkpoint = [name: string, deliver: () => void | Promise<void>];
         const steps: Checkpoint[] = [
@@ -276,6 +303,9 @@ function createSessions() {
       const prompts: string[] = [];
       const connection: AgentConnection = {
         getState: () => state.promise,
+        getEntries: () => Promise.resolve({ entries: [], leafId: null }),
+        switchSession: () => Promise.resolve({ cancelled: false }),
+        setSessionName: () => Promise.resolve(),
         listCommands: () => Promise.resolve([]),
         submitPrompt(text) {
           prompts.push(text);
@@ -348,13 +378,13 @@ test("T037 对话框在命令结算前只应答一次，断开后旧答复不生
       dialogPlans,
       async ({ method, text, value, cancel, duplicates, notify, rebuild, reconnect }) => {
         const { port, sessions } = createSessions();
-        const messages: HostToWebview[] = [];
-        const agent = new AgentClient(port, "fixture", (message) => messages.push(message));
-        const start = agent.start();
+        const messages: SessionUpdate[] = [];
+        const agent = createSession(port, messages);
+        const start = agent.connect();
         sessions[0].resolveState();
         await start;
 
-        const command = agent.prompt("运行扩展命令");
+        const command = agent.submitPrompt("运行扩展命令");
         const session = sessions[0];
         if (notify)
           session.emit({
@@ -411,7 +441,7 @@ test("T037 对话框在命令结算前只应答一次，断开后旧答复不生
           await flushIo();
           expect(messages, "旧连接的结果不能修改新快照").toHaveLength(before);
 
-          const again = agent.start();
+          const again = agent.connect();
           sessions[1].resolveState();
           await again;
           sessions[1].emit({
@@ -458,13 +488,13 @@ test("T037 extension_error 可见并保留来源，handled 后仍可继续提问
   await fc.assert(
     fc.asyncProperty(errorPlans, async ({ error, source, event }) => {
       const { port, sessions } = createSessions();
-      const messages: HostToWebview[] = [];
-      const agent = new AgentClient(port, "fixture", (message) => messages.push(message));
-      const start = agent.start();
+      const messages: SessionUpdate[] = [];
+      const agent = createSession(port, messages);
+      const start = agent.connect();
       sessions[0].resolveState();
       await start;
 
-      const command = agent.prompt("运行失败命令");
+      const command = agent.submitPrompt("运行失败命令");
       sessions[0].emit({
         type: "extension_error",
         error,
@@ -494,7 +524,7 @@ test("T037 extension_error 可见并保留来源，handled 后仍可继续提问
       const idle = messages.at(-1);
       expect(idle?.type === "snapshot" && idle.status.phase).toBe("idle");
 
-      const next = agent.prompt("下一条普通提问");
+      const next = agent.submitPrompt("下一条普通提问");
       expect(sessions[0].prompts).toEqual(["运行失败命令", "下一条普通提问"]);
       sessions[0].accept("started");
       await next;

@@ -1,13 +1,16 @@
 // Pi 适配：把 RPC 命令和事件转换成会话端口使用的数据。
-import type { RpcExtensionUIRequest } from "@earendil-works/pi-coding-agent";
+import type { RpcExtensionUIRequest, SessionEntry } from "@earendil-works/pi-coding-agent";
 import type {
   AgentCommand,
   AgentConnection,
   AgentEvent,
+  AgentHistory,
+  AgentHistoryEntry,
   AgentModel,
   AgentPort,
   AgentStartupFailure,
   AgentState,
+  AgentToolCall,
   AgentUiRequest,
   PromptDisposition,
 } from "../../session/agentPort";
@@ -16,6 +19,65 @@ import { PiRpc, type PiEvent } from "./piRpc";
 
 function modelInfo({ id, provider }: AgentModel): AgentModel {
   return { id, provider };
+}
+
+/** 把消息内容收成纯文本；本轮不渲染附件，图片留占位。 */
+function contentText(content: string | Array<{ type: string; text?: string }>): string {
+  if (typeof content === "string") return content;
+  return content.map((part) => (part.type === "text" ? (part.text ?? "") : "[图片]")).join("\n");
+}
+
+/** 把 Pi 的持久条目缩成会话层能用的最小数据。 */
+function historyEntry(entry: SessionEntry): AgentHistoryEntry {
+  if (entry.type !== "message") return { type: "other", id: entry.id, parentId: entry.parentId };
+  const { message } = entry;
+  if (message.role === "user")
+    return {
+      type: "message",
+      id: entry.id,
+      parentId: entry.parentId,
+      message: { role: "user", text: contentText(message.content) },
+    };
+  if (message.role === "assistant") {
+    const tools: AgentToolCall[] = message.content
+      .filter((part) => part.type === "toolCall")
+      .map((part) => ({
+        id: part.id,
+        name: part.name,
+        input: JSON.stringify(part.arguments, null, 2),
+      }));
+    const text = message.content
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+    return {
+      type: "message",
+      id: entry.id,
+      parentId: entry.parentId,
+      message: {
+        role: "assistant",
+        text,
+        ...(message.stopReason === "error" && message.errorMessage
+          ? { error: message.errorMessage }
+          : {}),
+        tools,
+      },
+    };
+  }
+  if (message.role === "toolResult")
+    return {
+      type: "message",
+      id: entry.id,
+      parentId: entry.parentId,
+      message: {
+        role: "tool_result",
+        callId: message.toolCallId,
+        name: message.toolName,
+        output: contentText(message.content),
+        isError: message.isError,
+      },
+    };
+  return { type: "other", id: entry.id, parentId: entry.parentId };
 }
 
 function toolOutput(result: { content: Array<{ type: string; text?: string }> }) {
@@ -130,11 +192,16 @@ class PiConnection implements AgentConnection {
     );
   }
 
-  /** 等 Pi 在 30 秒内确认就绪，只返回会话所需的模型标识。 */
+  /** 等 Pi 在 30 秒内确认就绪，返回模型和当前会话身份。 */
   async getState(): Promise<AgentState> {
     try {
       const { data } = await this.rpc.request({ type: "get_state" }, 30_000);
-      return data.model ? { model: modelInfo(data.model) } : {};
+      return {
+        ...(data.model ? { model: modelInfo(data.model) } : {}),
+        sessionId: data.sessionId,
+        ...(data.sessionFile ? { sessionFile: data.sessionFile } : {}),
+        ...(data.sessionName ? { sessionName: data.sessionName } : {}),
+      };
     } catch (error) {
       if (error instanceof Error && error.message.startsWith("连接超时：等待 Pi 启动。"))
         this.startupFailure("timeout");
@@ -142,6 +209,23 @@ class PiConnection implements AgentConnection {
     } finally {
       this.startupUiMethods = undefined;
     }
+  }
+
+  /** 读取当前会话的持久条目和活跃叶子。 */
+  async getEntries(): Promise<AgentHistory> {
+    const { data } = await this.rpc.request({ type: "get_entries" });
+    return { entries: data.entries.map(historyEntry), leafId: data.leafId };
+  }
+
+  /** 恢复另一条会话文件，保留 Pi 扩展取消的结果。 */
+  async switchSession(sessionPath: string): Promise<{ cancelled: boolean }> {
+    const { data } = await this.rpc.request({ type: "switch_session", sessionPath });
+    return data;
+  }
+
+  /** 提交会话名，空名称由调用方先挡掉。 */
+  async setSessionName(name: string): Promise<void> {
+    await this.rpc.request({ type: "set_session_name", name });
   }
 
   /** 读取 Pi 发现的命令和侧栏所需的来源字段。 */

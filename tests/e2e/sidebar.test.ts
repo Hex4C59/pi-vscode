@@ -1,9 +1,9 @@
 // E2E：用真实输入验证文件修改、会话恢复、启动失败、扩展命令与模型工具。
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
-import { expect, test } from "vitest";
+import { expect } from "vitest";
 import { editedText, finalText, originalText, slowText } from "../fixtures/fake-model-server";
 import { piVersion } from "../fixtures/piVersion";
 import {
@@ -44,72 +44,7 @@ import {
   type StartupRecord,
 } from "../fixtures/pi-extension-rpc/startup";
 import { until } from "./cdp";
-import { createDesktop } from "./desktop";
-import { workbench } from "./workbench";
-
-type Scenario = (context: {
-  ui: ReturnType<typeof workbench>;
-  desktop: Awaited<ReturnType<typeof createDesktop>>;
-  directory: string;
-  artifacts: string[];
-  step: <T>(name: string, run: () => Promise<T>) => Promise<T>;
-}) => Promise<void>;
-
-type ScenarioOptions = {
-  desktop?: (directory: string) => Parameters<typeof createDesktop>[0];
-  waitForModel?: boolean;
-};
-
-function scenario(
-  id: string,
-  name: string,
-  run: Scenario,
-  { desktop: desktopOptions, waitForModel = true }: ScenarioOptions = {},
-) {
-  test(`${id} ${name}`, async () => {
-    const directory = resolve(process.env.PI_E2E_REPORT_DIR ?? "test-results/e2e/direct", id);
-    await mkdir(directory, { recursive: true });
-    const desktop = await createDesktop(desktopOptions?.(directory));
-    const steps: string[] = [];
-    const artifacts: string[] = [];
-    let current = "启动独立编辑器";
-    const step = async <T>(name: string, action: () => Promise<T>) => {
-      current = name;
-      const value = await action();
-      steps.push(name);
-      return value;
-    };
-    try {
-      const { cdp, page } = await desktop.start();
-      steps.push(current);
-      const ui = workbench(cdp, page);
-      await step(
-        waitForModel ? "从命令面板打开辅助侧栏并连接 Pi" : "从命令面板打开辅助侧栏",
-        waitForModel ? ui.openSidebar : ui.showSidebar,
-      );
-      await run({ ui, desktop, directory, artifacts, step });
-      artifacts.push(await desktop.screenshot(directory, "screen.png"));
-      await writeFile(
-        join(directory, "steps.json"),
-        JSON.stringify({ id, steps, artifacts }, null, 2),
-      );
-    } catch (error) {
-      artifacts.push(
-        ...(await desktop.capture(directory).catch(async (captureError) => {
-          await writeFile(join(directory, "capture-error.txt"), String(captureError));
-          return ["capture-error.txt"];
-        })),
-      );
-      await writeFile(
-        join(directory, "steps.json"),
-        JSON.stringify({ id, steps, failedStep: current, artifacts }, null, 2),
-      );
-      throw new Error(`${id} ${current}\n${String(error)}`, { cause: error });
-    } finally {
-      await desktop.close();
-    }
-  });
-}
+import { scenario, type ScenarioOptions } from "./scenario";
 
 scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, desktop, step }) => {
   await step("选中编辑器文本并加入草稿", async () => {

@@ -1,16 +1,30 @@
 // 假 Pi CLI：集成测试通过真实管道控制响应和退出时序。
 const { createInterface } = require("node:readline");
-const { appendFileSync, existsSync } = require("node:fs");
+const { appendFileSync, existsSync, readFileSync } = require("node:fs");
+const { basename } = require("node:path");
 
-const state = { model: { provider: "test", id: "local" } };
+const model = { provider: "test", id: "local" };
 const line = (value) => JSON.stringify(value) + "\n";
 const event = (type, fields = {}) => ({ type, ...fields });
 let held;
 let active = false;
+let sessionId = "fixture-session";
+let sessionFile = `${process.cwd()}/fixture-session.jsonl`;
+let sessionName;
+let newSessions = 0;
 
 // 轮询等待标记文件。用 watch 会在检查与注册之间漏掉已经写入的文件，导致永久挂起。
 async function waitForFile(name) {
   while (!existsSync(name)) await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+function readJson(name) {
+  try {
+    return JSON.parse(readFileSync(name, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
 }
 
 function reply(command, data) {
@@ -21,6 +35,15 @@ function reply(command, data) {
 
 function emit(type, fields) {
   process.stdout.write(line(event(type, fields)));
+}
+
+function getState() {
+  return {
+    model,
+    sessionId,
+    ...(sessionFile ? { sessionFile } : {}),
+    ...(sessionName ? { sessionName } : {}),
+  };
 }
 
 async function runBlockedStartup() {
@@ -48,7 +71,35 @@ async function handle(command) {
   appendFileSync("commands", `${command.type}\n`);
   switch (command.type) {
     case "get_state":
-      reply(command, state);
+      reply(command, getState());
+      break;
+    case "get_entries":
+      reply(command, readJson("entries.json") ?? { entries: [], leafId: null });
+      break;
+    case "switch_session":
+      if (existsSync("cancel-switch")) {
+        reply(command, { cancelled: true });
+        break;
+      }
+      sessionFile = command.sessionPath;
+      sessionId = readJson("switch-session.json")?.sessionId ?? basename(sessionFile, ".jsonl");
+      reply(command, { cancelled: false });
+      break;
+    case "set_session_name":
+      if (!String(command.name ?? "").trim()) {
+        process.stdout.write(
+          line({
+            id: command.id,
+            type: "response",
+            command: command.type,
+            success: false,
+            error: "Session name cannot be empty",
+          }),
+        );
+        break;
+      }
+      sessionName = command.name.trim();
+      reply(command);
       break;
     case "get_messages":
       held = command;
@@ -105,6 +156,14 @@ async function handle(command) {
       reply(command);
       break;
     case "new_session":
+      if (existsSync("cancel-new")) {
+        reply(command, { cancelled: true });
+        break;
+      }
+      newSessions += 1;
+      sessionId = `fixture-session-${newSessions}`;
+      sessionFile = `${process.cwd()}/${sessionId}.jsonl`;
+      sessionName = undefined;
       reply(command, { cancelled: false });
       break;
   }

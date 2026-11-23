@@ -9,6 +9,36 @@ export interface AgentModel {
 /** 会话握手和状态更新时可用的模型信息。 */
 export interface AgentState {
   model?: AgentModel;
+  /** Pi 确认的当前会话。 */
+  sessionId: string;
+  /** 会话文件；新建会话尚未写入时可能没有。 */
+  sessionFile?: string;
+  /** 用户设置的会话名。 */
+  sessionName?: string;
+}
+
+/** 助手消息里的一次工具调用。 */
+export interface AgentToolCall {
+  id: string;
+  name: string;
+  input: string;
+}
+
+/** 从 Pi 持久条目里保留的会话记录。 */
+export type AgentHistoryMessage =
+  | { role: "user"; text: string }
+  | { role: "assistant"; text: string; error?: string; tools: AgentToolCall[] }
+  | { role: "tool_result"; callId: string; name: string; output: string; isError: boolean };
+
+/** 保留 id 和 parentId 才能从叶子回溯当前分支。 */
+export type AgentHistoryEntry =
+  | { type: "message"; id: string; parentId: string | null; message: AgentHistoryMessage }
+  | { type: "other"; id: string; parentId: string | null };
+
+/** 一次会话快照的条目和活跃叶子。 */
+export interface AgentHistory {
+  entries: AgentHistoryEntry[];
+  leafId: string | null;
 }
 
 /** 命令及其所属资源的来源，由运行时发现并提供。 */
@@ -63,6 +93,15 @@ export type AgentEvent =
 export interface AgentConnection {
   /** 等待会话就绪并读取当前状态。 */
   getState(): Promise<AgentState>;
+
+  /** 读取当前会话的持久条目。 */
+  getEntries(): Promise<AgentHistory>;
+
+  /** 切换到另一条会话，保留 Pi 扩展的取消结果。 */
+  switchSession(sessionPath: string): Promise<{ cancelled: boolean }>;
+
+  /** 修改当前会话的显示名称。 */
+  setSessionName(name: string): Promise<void>;
 
   /** 查询当前会话发现的命令及其来源。 */
   listCommands(): Promise<AgentCommand[]>;

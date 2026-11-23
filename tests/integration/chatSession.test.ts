@@ -1,12 +1,11 @@
-// 会话集成测试：从公开方法验证侧栏状态和停止时序。
+// 会话集成测试：从公开方法验证恢复、轮次状态和停止时序。
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, vi } from "vitest";
-import { AgentClient } from "../../src/agentClient";
 import { createPiAgent } from "../../src/host/pi/piAgent";
-import type { HostToWebview } from "../../src/protocol";
+import { ChatSession, type SessionStatus, type SessionUpdate } from "../../src/session/chatSession";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -15,37 +14,42 @@ const cli = resolve("tests/fixtures/fake-pi.cjs");
 /** 用受控的假 Pi 组装启动参数，cwd 由用例指定。 */
 const launch = (cwd: string) => ({
   nodePath: "node",
-  args: [cli, "--mode", "rpc", "--no-session"],
+  args: [cli, "--mode", "rpc", "--continue"],
   cwd,
   env: process.env,
 });
 
-async function withAgent(
-  run: (agent: AgentClient, cwd: string, messages: HostToWebview[]) => Promise<void>,
+async function withSession(
+  run: (session: ChatSession, cwd: string, messages: SessionUpdate[]) => Promise<void>,
 ) {
   const cwd = await mkdtemp(join(tmpdir(), "pi-session-"));
-  const messages: HostToWebview[] = [];
-  const agent = new AgentClient(createPiAgent(launch(cwd)), "fixture", (message) =>
-    messages.push(structuredClone(message)),
-  );
+  const messages: SessionUpdate[] = [];
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: cwd },
+    initialTarget: { kind: "continue" },
+    openPort: () => createPiAgent(launch(cwd)),
+    remember: () => {},
+  });
+  session.subscribe((message) => messages.push(structuredClone(message)));
   try {
-    await agent.start();
-    await run(agent, cwd, messages);
+    await session.connect();
+    await run(session, cwd, messages);
   } finally {
     // 释放测试子进程正在等待的文件信号，让它可以正常退出。
     await Promise.all([writeFile(join(cwd, "accept"), ""), writeFile(join(cwd, "settle"), "")]);
-    agent.dispose();
-    await agent.waitForExit();
+    session.dispose();
+    await session.waitForExit();
     await rm(cwd, { recursive: true, force: true });
   }
 }
 
-const phase = (messages: HostToWebview[]) =>
-  messages.findLast((message) => message.type === "status")?.status.phase;
+const phase = (messages: SessionUpdate[]) =>
+  messages.findLast((message) => message.type === "status" || message.type === "snapshot")?.status
+    .phase as SessionStatus["phase"] | undefined;
 
 test("SESSION-01 直到 agent_settled 才可再发送，重开能恢复两条记录", async () => {
-  await withAgent(async (agent, cwd, messages) => {
-    await agent.prompt("settle");
+  await withSession(async (session, cwd, messages) => {
+    await session.submitPrompt("settle");
     await expect
       .poll(() =>
         messages.some(
@@ -56,12 +60,12 @@ test("SESSION-01 直到 agent_settled 才可再发送，重开能恢复两条记
         ),
       )
       .toBe(true);
-    await agent.prompt("不能提前发送");
+    await session.submitPrompt("不能提前发送");
     expect(phase(messages)).toBe("running");
     expect(messages.at(-1)).toEqual({ type: "prompt_result", accepted: false });
     await writeFile(join(cwd, "settle"), "");
     await expect.poll(() => phase(messages)).toBe("idle");
-    agent.snapshot();
+    session.snapshot();
     expect(messages.at(-1)).toMatchObject({
       type: "snapshot",
       entries: [
@@ -73,8 +77,8 @@ test("SESSION-01 直到 agent_settled 才可再发送，重开能恢复两条记
 });
 
 test("SESSION-02 等 Pi 接受提问后再发送中止", async () => {
-  await withAgent(async (agent, cwd, messages) => {
-    const prompt = agent.prompt("delayed");
+  await withSession(async (session, cwd, messages) => {
+    const prompt = session.submitPrompt("delayed");
     await expect
       .poll(() =>
         messages.some(
@@ -85,12 +89,12 @@ test("SESSION-02 等 Pi 接受提问后再发送中止", async () => {
         ),
       )
       .toBe(true);
-    const stop = agent.stop();
+    const stop = session.stop();
     expect(phase(messages)).toBe("stopping");
     await writeFile(join(cwd, "accept"), "");
     await Promise.all([prompt, stop]);
     expect(await readFile(join(cwd, "commands"), "utf8")).toBe(
-      "get_state\nprompt\naccepted\nabort\n",
+      "get_state\nget_entries\nprompt\naccepted\nabort\n",
     );
     expect(phase(messages)).toBe("idle");
     expect(messages).toContainEqual(
@@ -100,6 +104,66 @@ test("SESSION-02 等 Pi 接受提问后再发送中止", async () => {
       }),
     );
   });
+});
+
+test("SESSION-03 用 getEntries 恢复会话身份、模型和活跃历史，旧连接事件不改新快照", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-session-"));
+  const entries = [
+    {
+      type: "message",
+      id: "a1",
+      parentId: null,
+      message: { role: "user", content: "恢复的问题", timestamp: 1 },
+    },
+    {
+      type: "message",
+      id: "a2",
+      parentId: "a1",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "恢复的回复" }],
+        stopReason: "stop",
+        timestamp: 2,
+      },
+    },
+  ];
+  await writeFile(join(cwd, "entries.json"), JSON.stringify({ entries, leafId: "a2" }));
+  const messages: SessionUpdate[] = [];
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: cwd },
+    initialTarget: { kind: "continue" },
+    openPort: () => createPiAgent(launch(cwd)),
+    remember: () => {},
+  });
+  session.subscribe((message) => messages.push(structuredClone(message)));
+  try {
+    await session.connect();
+    session.snapshot();
+    const snapshot = messages.at(-1);
+    expect(snapshot).toMatchObject({
+      type: "snapshot",
+      status: { phase: "idle", session: { id: "fixture-session" }, model: "test/local" },
+      entries: [
+        { kind: "user", text: "恢复的问题" },
+        { kind: "assistant", text: "恢复的回复" },
+      ],
+    });
+
+    const before = snapshot?.type === "snapshot" ? snapshot.entries : [];
+    const child = vi.mocked(spawn).mock.results.at(-1)?.value as ChildProcessWithoutNullStreams;
+    session.dispose();
+    child.stdout.emit(
+      "data",
+      '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"旧连接"}}\n',
+    );
+    session.snapshot();
+    const after = messages.at(-1);
+    expect(after?.type === "snapshot" ? after.entries : []).toEqual(before);
+  } finally {
+    session.dispose();
+    await session.waitForExit();
+    await rm(cwd, { recursive: true, force: true });
+  }
 });
 
 // Pi 在 session_start 返回后才读取 stdin，两条路径都先发 confirm。
@@ -113,15 +177,19 @@ test.each([
     const cwd = await mkdtemp(join(tmpdir(), "pi-startup-"));
     await writeFile(join(cwd, "blockStartup"), "");
     const releaseExit = () => writeFile(join(cwd, "releaseStartupExit"), "");
-    const messages: HostToWebview[] = [];
-    const agent = new AgentClient(createPiAgent(launch(cwd)), "fixture", (message) =>
-      messages.push(structuredClone(message)),
-    );
+    const messages: SessionUpdate[] = [];
+    const session = new ChatSession({
+      workspace: { name: "fixture", path: cwd },
+      initialTarget: { kind: "continue" },
+      openPort: () => createPiAgent(launch(cwd)),
+      remember: () => {},
+    });
+    session.subscribe((message) => messages.push(structuredClone(message)));
     const stderrText = "fixture startup waiting for confirm";
 
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     const deadline = Date.now() + 30_000;
-    const starting = agent.start();
+    const connecting = session.connect();
     const child = vi.mocked(spawn).mock.results.at(-1)?.value as ChildProcessWithoutNullStreams;
     let exited = false;
     const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
@@ -148,7 +216,7 @@ test.each([
       expect(exited).toBe(false);
 
       if (keepAlive) {
-        // expect.poll 也会推进虚拟时钟，握手时限从 start() 计算。
+        // expect.poll 也会推进虚拟时钟，握手时限从 connect() 计算。
         await vi.advanceTimersByTimeAsync(deadline - Date.now() - 1);
         expect(phase(messages)).toBe("starting");
         await vi.advanceTimersByTimeAsync(1);
@@ -156,9 +224,9 @@ test.each([
         await releaseExit();
         await closed;
       }
-      await starting;
+      await connecting;
 
-      agent.snapshot();
+      session.snapshot();
       const snapshot = messages.findLast((message) => message.type === "snapshot")!;
       expect(snapshot.status.phase).toBe("offline");
       expect(snapshot.status.dialog).toBeUndefined();
@@ -176,11 +244,11 @@ test.each([
         '{"type":"extension_ui_request","id":"late-startup","method":"notify","message":"旧连接的通知"}\n',
       );
       expect(messages).toHaveLength(count);
-      agent.snapshot();
+      session.snapshot();
       expect(messages.at(-1)).toEqual(snapshot);
 
       const released = vi.fn();
-      const releasing = agent.waitForExit().then(released);
+      const releasing = session.waitForExit().then(released);
       if (keepAlive) {
         await Promise.resolve();
         expect(released).not.toHaveBeenCalled();
@@ -202,8 +270,8 @@ test.each([
       vi.useRealTimers();
       if (!exited) await releaseExit();
       await closed;
-      await starting;
-      agent.dispose();
+      await connecting;
+      session.dispose();
       await rm(cwd, { recursive: true, force: true });
     }
   },
