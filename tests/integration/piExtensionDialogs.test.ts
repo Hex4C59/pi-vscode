@@ -3,10 +3,9 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
-import { AgentClient } from "../../src/agentClient";
 import { createPiAgent } from "../../src/host/pi/piAgent";
 import { resolvePiCli } from "../../src/host/pi/piLauncher";
-import type { HostToWebview } from "../../src/protocol";
+import { ChatSession, type SessionUpdate } from "../../src/session/chatSession";
 import { dialogAnswer, dialogCommand, dialogResult } from "../fixtures/pi-extension-rpc/dialogs";
 
 const cli = resolvePiCli(process.cwd());
@@ -45,19 +44,25 @@ test("AC-02 四种提示重复提交同一答复只送一帧", async () => {
     writeFile(record, ""),
   ]);
 
-  const messages: HostToWebview[] = [];
+  const messages: SessionUpdate[] = [];
   const port = createPiAgent({
     nodePath: process.execPath,
-    args: [tap, cli, "--mode", "rpc", "--no-session"],
+    args: [tap, cli, "--mode", "rpc", "--continue"],
     cwd,
     env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, [tapEnv]: record },
   });
-  const agent = new AgentClient(port, "fixture", (message) =>
-    messages.push(structuredClone(message)),
-  );
+  const agent = new ChatSession({
+    workspace: { name: "fixture", path: cwd },
+    initialTarget: { kind: "continue" },
+    openPort: () => port,
+    remember: () => {},
+  });
+  agent.subscribe((message) => messages.push(structuredClone(message)));
   const status = () => {
-    const last = messages.findLast((message) => message.type === "status");
-    return last?.type === "status" ? last.status : undefined;
+    const last = messages.findLast(
+      (message) => message.type === "status" || message.type === "snapshot",
+    );
+    return "status" in last! ? last!.status : undefined;
   };
   const notices = () =>
     messages.flatMap((message) =>
@@ -73,7 +78,7 @@ test("AC-02 四种提示重复提交同一答复只送一帧", async () => {
   const answered: Array<{ method: Method; id: string; value: string | boolean }> = [];
 
   try {
-    await agent.start();
+    await agent.connect();
     expect(status()?.phase).toBe("idle");
 
     for (const method of methods) {
@@ -81,7 +86,7 @@ test("AC-02 四种提示重复提交同一答复只送一帧", async () => {
       const before = (await answers()).length;
 
       // 命令要等答复才返回，这里只等提示出现，先不结算提问。
-      const prompting = agent.prompt(`/${dialogCommand[method]}`);
+      const prompting = agent.submitPrompt(`/${dialogCommand[method]}`);
       await expect.poll(() => status()?.dialog, { timeout: 20_000 }).toMatchObject({ method });
 
       const dialog = status()?.dialog;

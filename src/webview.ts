@@ -36,6 +36,9 @@ const connect = element<HTMLButtonElement>("connect");
 const openTerminal = element<HTMLButtonElement>("open-terminal");
 const model = element<HTMLButtonElement>("model");
 const command = element<HTMLButtonElement>("command");
+const session = element<HTMLButtonElement>("session");
+const sessionName = element("session-name");
+const sessionId = element("session-id");
 const newSession = element<HTMLButtonElement>("new-session");
 const attach = element<HTMLButtonElement>("attach");
 const workspace = element("workspace");
@@ -69,6 +72,15 @@ function updateControls() {
   status.hidden = !status.textContent;
   workspace.textContent = current.workspace ?? "未打开工作区";
   workspace.title = workspace.textContent;
+  sessionName.textContent = current.session ? current.session.name || "未命名会话" : "未连接";
+  sessionId.textContent = current.session?.id ?? "";
+  sessionId.hidden = !current.session;
+  session.title = current.session
+    ? `${sessionName.textContent}\n${current.session.id}`
+    : "尚未连接 Pi";
+  session.dataset.sessionId = current.session?.id ?? "";
+  session.dataset.sessionName = current.session?.name ?? "";
+  session.disabled = !current.session || !idle;
   model.textContent = current.model ?? "选择模型";
   model.title = current.model ?? "选择模型";
   model.disabled = !idle;

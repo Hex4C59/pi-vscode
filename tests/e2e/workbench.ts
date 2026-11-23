@@ -116,13 +116,14 @@ export function workbench(cdp: Cdp, page: string) {
 
   /** 打开并连接侧栏页面，供模型尚未就绪时检查启动状态。 */
   async function showSidebar() {
-    await quickPick("Pi: 打开侧栏");
-    await until("Pi 位于辅助侧栏", () =>
-      main(`(() => {
+    const visible = () =>
+      main<boolean>(`(() => {
         const bar = document.querySelector('${secondary}');
-        return bar?.checkVisibility() && bar.innerText.split('\\n').some(line => line.trim().toLowerCase() === 'pi');
-      })()`),
-    );
+        return Boolean(bar?.checkVisibility() && bar.innerText.split('\\n').some(line => line.trim().toLowerCase() === 'pi'));
+      })()`);
+    // 窗口重载后侧栏可能已经恢复，命令面板此时不一定会打开。
+    if (!(await visible())) await quickPick("Pi: 打开侧栏");
+    await until("Pi 位于辅助侧栏", visible);
     pane = await cdp.attach(
       "Pi Webview",
       (target) =>

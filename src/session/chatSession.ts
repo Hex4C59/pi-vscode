@@ -42,6 +42,8 @@ export interface ChatSessionOptions {
   initialTarget: SessionTarget;
   openPort?: (target: SessionTarget) => AgentPort;
   remember: (target: SessionTarget) => void;
+  /** 判断文件是否已经落盘；没有实现时按文件目标处理。 */
+  fileExists?: (path: string) => boolean;
 }
 
 /** 一个窗口保留一段 Pi 会话，侧栏重新加载时从这里恢复。 */
@@ -53,6 +55,7 @@ export class ChatSession {
   private acceptingPrompt?: Promise<PromptDisposition>;
   private activeRun = false;
   private target: SessionTarget;
+  private sessionFile?: string;
   private readonly status: SessionStatus;
   private readonly listeners = new Set<(update: SessionUpdate) => void>();
 
@@ -146,6 +149,7 @@ export class ChatSession {
       if (this.connection !== connection) return;
       for (const entry of this.transcript.finishRun(true)) this.emitEntry(entry);
       this.emitEntry(this.transcript.append("notice", "已停止。"));
+      this.refreshTarget();
       this.setPhase("idle");
     } catch (error) {
       this.commandFailed(connection, error);
@@ -251,9 +255,17 @@ export class ChatSession {
       id: state.sessionId,
       ...(state.sessionName ? { name: state.sessionName } : {}),
     };
-    this.target = state.sessionFile
-      ? { kind: "file", path: state.sessionFile }
-      : { kind: "id", id: state.sessionId };
+    this.sessionFile = state.sessionFile;
+    this.updateTarget();
+  }
+
+  /** 文件写入后才把会话从 ID 目标升级成文件目标，重载时才能按文件恢复。 */
+  private updateTarget() {
+    const file =
+      this.sessionFile && (this.options.fileExists?.(this.sessionFile) ?? true)
+        ? this.sessionFile
+        : undefined;
+    this.target = file ? { kind: "file", path: file } : { kind: "id", id: this.status.session!.id };
     this.options.remember(this.target);
   }
 
@@ -289,6 +301,10 @@ export class ChatSession {
     this.status.phase = phase;
     this.status.message = message;
     this.publishStatus();
+  }
+
+  private refreshTarget() {
+    if (this.target.kind === "id") this.updateTarget();
   }
 
   private disconnect(connection: AgentConnection, message: string) {
@@ -371,6 +387,7 @@ export class ChatSession {
         for (const entry of changed) this.emitEntry(entry);
         if (!this.isStopping()) {
           if (event.aborted) this.emitEntry(this.transcript.append("notice", "已停止。"));
+          this.refreshTarget();
           if (this.status.phase === "running") this.setPhase("idle");
         }
         break;

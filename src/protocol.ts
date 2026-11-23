@@ -28,6 +28,7 @@ export interface ChatStatus {
   phase: "offline" | "starting" | "idle" | "running" | "stopping" | "working";
   workspace?: string;
   model?: string;
+  session?: { id: string; name?: string };
   message?: string;
   dialog?: Dialog;
   startupDiagnostic?: StartupDiagnostic;

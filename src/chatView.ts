@@ -1,9 +1,9 @@
 // 侧栏：把 Pi 会话接到 webview，给它提供 VS Code 的模型、命令选择和编辑器选区。
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { AgentClient } from "./agentClient";
-import type { AgentCommand, AgentPort } from "./session/agentPort";
-import type { HostToWebview, WebviewToHost } from "./protocol";
+import type { AgentCommand } from "./session/agentPort";
+import type { ChatSession, SessionUpdate } from "./session/chatSession";
+import type { ChatStatus, HostToWebview, WebviewToHost } from "./protocol";
 
 // 命令列表里只写来源，不把 Pi 的 scope 原词直接漏到界面上。
 const commandScopeText: Record<AgentCommand["sourceInfo"]["scope"], string> = {
@@ -15,18 +15,17 @@ const commandScopeText: Record<AgentCommand["sourceInfo"]["scope"], string> = {
 /** VS Code 隐藏侧栏时可以销毁页面，会话仍由扩展宿主保留。 */
 export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewType = "pi.chat";
-  private readonly agent: AgentClient;
   private readonly editorListener: vscode.Disposable;
   private editor = vscode.window.activeTextEditor;
   private view?: vscode.WebviewView;
+  private unsubscribe?: () => void;
 
   constructor(
     private readonly extension: vscode.Uri,
     private readonly folder: vscode.WorkspaceFolder | undefined,
-    port: AgentPort | undefined,
+    private readonly session: ChatSession,
     private readonly openPiTerminal: () => void,
   ) {
-    this.agent = new AgentClient(port, folder?.name, (message) => this.post(message));
     this.editorListener = vscode.window.onDidChangeActiveTextEditor((editor) => {
       if (editor) this.editor = editor;
     });
@@ -41,8 +40,12 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
     webview.options = { enableScripts: true, localResourceRoots: [media, out] };
 
     const messages = webview.onDidReceiveMessage((message: WebviewToHost) => this.receive(message));
+    this.unsubscribe?.();
+    this.unsubscribe = this.session.subscribe((update) => this.post(update));
     view.onDidDispose(() => {
       messages.dispose();
+      this.unsubscribe?.();
+      this.unsubscribe = undefined;
       if (this.view === view) this.view = undefined;
     });
     const css = webview.asWebviewUri(vscode.Uri.joinPath(media, "chat.css"));
@@ -59,6 +62,10 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
 </head>
 <body>
   <header class="toolbar">
+    <button id="session" class="session" type="button" disabled title="选择会话">
+      <span id="session-name">未连接</span>
+      <span id="session-id" class="session-id"></span>
+    </button>
     <span id="workspace" class="workspace"></span>
     <button id="new-session" class="quiet" type="button" disabled>＋ 新会话</button>
   </header>
@@ -98,29 +105,30 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
   /** 关闭窗口时清理编辑器监听和 Pi 会话。 */
   dispose() {
     this.editorListener.dispose();
-    this.agent.dispose();
+    this.unsubscribe?.();
+    this.session.dispose();
   }
 
   private receive(message: WebviewToHost) {
     switch (message.type) {
       case "ready":
-        this.agent.snapshot();
-        void this.agent.start();
+        this.session.snapshot();
+        void this.session.connect();
         break;
       case "connect":
-        void this.agent.start();
+        void this.session.connect();
         break;
       case "prompt":
-        if (typeof message.text === "string") void this.agent.prompt(message.text);
+        if (typeof message.text === "string") void this.session.submitPrompt(message.text);
         break;
       case "stop":
-        void this.agent.stop();
+        void this.session.stop();
         break;
       case "new_session":
-        void this.agent.newSession();
+        void this.session.newSession();
         break;
       case "pick_model":
-        void this.agent.pickModel(async (models) => {
+        void this.session.pickModel(async (models) => {
           const items = models.map((model) => ({
             label: model.id,
             description: model.provider,
@@ -134,7 +142,7 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
         });
         break;
       case "pick_command":
-        void this.agent.pickCommand(async (commands) => {
+        void this.session.pickCommand(async (commands) => {
           const items = commands.map((command) => ({
             label: command.name,
             description: command.description,
@@ -155,14 +163,14 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
         void this.showTerminal();
         break;
       case "dialog":
-        this.agent.answerDialog(message.id, message.value);
+        this.session.answerDialog(message.id, message.value);
         break;
     }
   }
 
   /** 先用失败的 RPC 进程交还工作目录，再打开原生 Pi 终端。 */
   private async showTerminal() {
-    await this.agent.waitForExit();
+    await this.session.waitForExit();
     this.openPiTerminal();
   }
 
@@ -196,16 +204,16 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
     });
   }
 
-  private post(message: HostToWebview) {
-    if (message.type === "snapshot" || message.type === "status") {
+  private post(update: SessionUpdate) {
+    if (update.type === "snapshot" || update.type === "status") {
       // 启动诊断还在时才有可打开的原生 Pi，诊断清空按钮也跟着消失。
-      const canOpenPiTerminal = message.status.startupDiagnostic !== undefined;
-      void this.view?.webview.postMessage({
-        ...message,
-        status: { ...message.status, canOpenPiTerminal },
-      });
+      const status: ChatStatus = {
+        ...update.status,
+        canOpenPiTerminal: update.status.startupDiagnostic !== undefined,
+      };
+      void this.view?.webview.postMessage({ ...update, status } satisfies HostToWebview);
       return;
     }
-    void this.view?.webview.postMessage(message);
+    void this.view?.webview.postMessage(update satisfies HostToWebview);
   }
 }

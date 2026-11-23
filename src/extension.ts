@@ -1,23 +1,36 @@
-// 入口：把 Pi 聊天面板和打开命令注册到 VS Code。
+// 入口：组装 Pi 会话、侧栏和打开命令。
+import { existsSync } from "node:fs";
 import * as vscode from "vscode";
 import { PiChatViewProvider } from "./chatView";
 import { createPiAgent } from "./host/pi/piAgent";
 import { createPiLauncher } from "./host/pi/piLauncher";
+import { createPiSessionHistory } from "./host/pi/piSessionHistory";
 import { openPiTerminal } from "./host/vscode/piTerminal";
+import { ChatSession } from "./session/chatSession";
+import type { SessionTarget } from "./session/sessionHistory";
 
 export function activate(ctx: vscode.ExtensionContext) {
   const folder = vscode.workspace.workspaceFolders?.[0];
   const launch = folder && createPiLauncher(ctx.extensionUri.fsPath, folder.uri.fsPath);
-  const provider = new PiChatViewProvider(
-    ctx.extensionUri,
-    folder,
-    launch && createPiAgent(launch("rpc")),
-    () => {
-      if (!launch) return;
-      const { nodePath, args, cwd, env } = launch("tui");
-      openPiTerminal({ shellPath: nodePath, shellArgs: args, cwd, env }, ctx.subscriptions);
+  const key = folder ? `pi.session.${folder.uri.toString()}` : undefined;
+  const initialTarget =
+    (key ? ctx.workspaceState.get<SessionTarget>(key) : undefined) ??
+    ({ kind: "continue" } as const);
+  const session = new ChatSession({
+    workspace: folder && { name: folder.name, path: folder.uri.fsPath },
+    history: folder && createPiSessionHistory(folder.uri.fsPath),
+    initialTarget,
+    openPort: launch && ((target) => createPiAgent(launch("rpc", target))),
+    remember: (target) => {
+      if (key) void ctx.workspaceState.update(key, target);
     },
-  );
+    fileExists: existsSync,
+  });
+  const provider = new PiChatViewProvider(ctx.extensionUri, folder, session, () => {
+    if (!launch) return;
+    const { nodePath, args, cwd, env } = launch("tui");
+    openPiTerminal({ shellPath: nodePath, shellArgs: args, cwd, env }, ctx.subscriptions);
+  });
   ctx.subscriptions.push(
     provider,
     vscode.window.registerWebviewViewProvider(PiChatViewProvider.viewType, provider),

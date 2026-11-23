@@ -12,7 +12,7 @@ const host = {
   format: "cjs",
   platform: "node",
   target: "node22",
-  external: ["vscode"],
+  external: ["vscode", "@earendil-works/pi-coding-agent"],
   outfile: "out/extension.js",
 };
 const webview = {
