@@ -68,7 +68,7 @@ export default function startup(pi: ExtensionAPI) {
       `${ctx.mode === "rpc" ? startupRpcStderr : "AC-03 tui 正在等待启动确认"}\n`,
     );
 
-    // Pi 1.6.0 在 session_start 返回后才读取 RPC stdin。
+    // Pi 在 session_start 返回后才读取 RPC stdin。
     // 保活时才能等到握手超时，无活跃句柄时 Pi 发出确认请求后会自行退出。
     const keepAlive =
       ctx.mode === "rpc" && process.env[startupKeepAliveEnv] !== "0"

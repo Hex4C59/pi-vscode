@@ -51,7 +51,7 @@
 **Wave 8 — 接口、启动参数与启动消息**
 
 - [x] **T014** [P] 声明只用普通数据的 `AgentPort.open(onEvent)` 和单连接接口。定义状态、命令、模型、提问、停止、新会话、对话框应答、事件及可等待退出的释放契约 · `src/session/agentPort.ts`
-- [x] **T015** [P] 从扩展安装路径解析随包 `dist/cli.js`，从宿主 PATH 解析 Node。产出共享的程序路径、参数数组、工作目录和 Pi 环境，两种模式沿用 `--no-session`，RPC 增加 `--mode rpc` · `src/host/pi/piLauncher.ts`
+- [x] **T015** [P] 按随包包清单的 `bin.pi` 解析 CLI 入口，从宿主 PATH 解析 Node。产出共享的程序路径、参数数组、工作目录和 Pi 环境，两种模式沿用 `--no-session`，RPC 增加 `--mode rpc` · `src/host/pi/piLauncher.ts`
 - [x] **T016** [P] 在侧栏契约声明启动诊断和打开原生 Pi 终端的用户动作。诊断包含失败类型、近期 stderr 和握手期扩展 UI 方法 · `src/protocol.ts`
 
 T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/host/pi/piRpc.ts`。RPC 测试直接使用该模块，会话通过 `AgentPort` 连接。
@@ -196,7 +196,7 @@ T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/hos
 **Wave 31 — 全套测试与安装包**
 
 - [ ] **T062** [P] 运行 `npm test`，核对类型检查、集成和属性项目均通过，保存完整报告 · `package.json`
-- [ ] **T063** [P] 运行 `npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository --out out/pi-vscode-0.0.1.vsix`。核对包中有宿主、侧栏和 `@earendil-works/pi-coding-agent/dist/cli.js`，记录包的 SHA-256 并绑定候选版本 · `out/pi-vscode-0.0.1.vsix`
+- [ ] **T063** [P] 运行 `npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository --out out/pi-vscode-0.0.1.vsix`。核对包中有宿主、侧栏和随包 `package.json` 的 `bin.pi` 指向的 CLI，记录包的 SHA-256 并绑定候选版本 · `out/pi-vscode-0.0.1.vsix`
 
 **Wave 32 — 安装包的 RPC 和终端实际启动路径**
 

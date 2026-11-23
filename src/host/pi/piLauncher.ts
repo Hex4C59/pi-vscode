@@ -1,5 +1,5 @@
 // Pi 启动参数：为侧栏 RPC 和原生终端定位同一个随包 CLI。
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
 
 /** 一次 Pi 启动所用的程序、参数、目录和环境。 */
@@ -35,6 +35,16 @@ function resolveNode(env: NodeJS.ProcessEnv): string {
   throw new Error("在宿主 PATH 中找不到可执行的 Node.js。");
 }
 
+/** 从安装目录的包清单取 `bin.pi`，包内目录调整时不用改这里。 */
+export function resolvePiCli(extensionPath: string): string {
+  const packageRoot = resolve(extensionPath, "node_modules", "@earendil-works", "pi-coding-agent");
+  const manifest = JSON.parse(readFileSync(resolve(packageRoot, "package.json"), "utf8")) as {
+    bin?: { pi?: string };
+  };
+  if (!manifest.bin?.pi) throw new Error("随包 Pi 的 package.json 没有声明 bin.pi。");
+  return resolve(packageRoot, manifest.bin.pi);
+}
+
 /** 为同一个工作区生成共享 Node、CLI 和环境的 RPC 与终端启动参数。 */
 export function createPiLauncher(
   extensionPath: string,
@@ -42,14 +52,7 @@ export function createPiLauncher(
 ): (mode: "rpc" | "tui") => PiLaunch {
   const env = { ...process.env };
   const nodePath = resolveNode(env);
-  const cliPath = resolve(
-    extensionPath,
-    "node_modules",
-    "@earendil-works",
-    "pi-coding-agent",
-    "dist",
-    "cli.js",
-  );
+  const cliPath = resolvePiCli(extensionPath);
   return (mode) => ({
     nodePath,
     args: mode === "rpc" ? [cliPath, "--mode", "rpc", "--no-session"] : [cliPath, "--no-session"],

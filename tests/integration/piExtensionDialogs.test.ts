@@ -5,10 +5,11 @@ import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 import { AgentClient } from "../../src/agentClient";
 import { createPiAgent } from "../../src/host/pi/piAgent";
+import { resolvePiCli } from "../../src/host/pi/piLauncher";
 import type { HostToWebview } from "../../src/protocol";
 import { dialogAnswer, dialogCommand, dialogResult } from "../fixtures/pi-extension-rpc/dialogs";
 
-const cli = resolve("node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
+const cli = resolvePiCli(process.cwd());
 const tap = resolve("tests/fixtures/pi-extension-rpc/rpcTap.cjs");
 const tapEnv = "PI_E2E_RPC_TAP";
 const methods = ["select", "confirm", "input", "editor"] as const;

@@ -113,8 +113,8 @@ try {
 
 ## CLI 入口与新进程
 
-- `dist/cli.js` 就是终端里敲 `pi` 命令时跑的那个文件（`package.json` 的 `bin` 字段指向它）
-- 用它启动子进程等价于 `node dist/cli.js`，行为跟敲 `pi` 一样
+- `package.json` 的 `bin.pi` 指向 `dist/bundle/cli.js`，就是终端里敲 `pi` 命令时跑的那个文件
+- `src/host/pi/piLauncher.ts` 读随包清单取 `bin.pi`，包内目录调整时不用改代码；以绝对路径启动等价于敲 `pi`
 - `PiRpc` 以工作区为子进程的当前目录，但 CLI 位于扩展的依赖目录。因此它用绝对路径启动。
 
 ## `ChildProcess` 的 `exit` 与 `close`
