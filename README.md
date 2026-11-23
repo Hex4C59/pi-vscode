@@ -43,6 +43,6 @@ npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository
 PI_E2E_EDITOR=/usr/share/code/code PI_E2E_VSIX=out/pi-vscode-0.0.1.vsix npm run test:e2e
 ```
 
-每次运行会打印 `test-results/e2e/<运行目录>/verification.json` 的路径。报告包含 Git SHA、未提交改动标记、环境、用例与步骤结果。VSIX 模式记录包的 SHA-256，工作区 SHA 表示本次验证所在的检出版本。失败步骤的日志与可用截图保存在同一运行目录。用 `PI_E2E_INJECT_FAILURE=1` 配合 `-t E2E-01` 可以检查失败留证。未执行桌面用例时，可用 `npm run test:e2e -- --record-none` 记录 `none`。
+每次运行会打印 `test-results/e2e/<运行目录>/verification.json` 的路径。报告包含 Git SHA、未提交改动标记、环境、用例与步骤结果。VSIX 模式记录包的 SHA-256，工作区 SHA 表示本次验证所在的检出版本。失败步骤的日志与可用截图保存在同一运行目录。每条用例结束时保存 `screen.png`，失败时另有 `desktop.log` 和 `failure.png`。用 `PI_E2E_INJECT_FAILURE=1` 配合 `-t E2E-01` 可以检查失败留证。未执行桌面用例时，可用 `npm run test:e2e -- --record-none` 记录 `none`。
 
 按 `docs/verification/reliability-checklist.md` 选择 E2E，用户路径见 `docs/verification/feature-map.md`。Pi 可用 `/skill:verify-pi-vscode` 加载验证流程。

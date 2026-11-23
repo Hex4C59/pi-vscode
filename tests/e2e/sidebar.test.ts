@@ -61,6 +61,7 @@ function scenario(
         waitForModel ? ui.openSidebar : ui.showSidebar,
       );
       await run({ ui, desktop, directory, artifacts, step });
+      artifacts.push(await desktop.screenshot(directory, "screen.png"));
       await writeFile(
         join(directory, "steps.json"),
         JSON.stringify({ id, steps, artifacts }, null, 2),
@@ -128,70 +129,86 @@ scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, de
     );
     expect(await ui.view(`d.querySelector('.assistant img') === null`)).toBe(true);
     expect(await ui.view(`d.querySelector('#prompt')?.value`)).toBe("");
-  });
-});
-
-scenario("E2E-02", "停止流式回复后继续提问", async ({ ui, desktop, step }) => {
-  await step("发送慢速请求并看到部分回复", async () => {
-    await ui.click("#prompt");
-    await ui.type("E2E 慢速回复");
-    await ui.enter();
-    await until("停止按钮和部分回复可见", () =>
-      ui.view(
-        `d.querySelector('#stop')?.checkVisibility() && d.querySelector('.assistant')?.textContent.includes(${JSON.stringify(slowText)})`,
-      ),
-    );
-  });
-  await step("点击停止并等待模型连接关闭", async () => {
-    await ui.click("#stop");
-    await until("停止按钮隐藏并提示已停止", () =>
-      ui.view(
-        `!d.querySelector('#stop')?.checkVisibility() && [...d.querySelectorAll('.notice')].some(el => el.textContent === '已停止。')`,
-      ),
-    );
-    await until("模型收到流式连接取消", () => desktop.model.cancelled === 1);
-  });
-  await step("发送下一轮并收到回复", async () => {
-    await ui.click("#prompt");
-    await ui.type("E2E 下一轮");
-    await ui.enter();
-    await until("下一轮收到最终回复", () =>
-      ui.view(`d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)}`),
+    // 收起工具卡后回到底部，结束截图才能同时看到回复和输入区。
+    await ui.view(
+      `(() => { const el = d.querySelector('#conversation'); if (el) el.scrollTop = el.scrollHeight; return true; })()`,
     );
   });
 });
 
-scenario("E2E-03", "重开侧栏保留草稿和历史，新会话清空历史", async ({ ui, step }) => {
-  await step("发送一轮并填写未发送草稿", async () => {
-    await ui.click("#prompt");
-    await ui.type("E2E 保留历史");
-    await ui.enter();
-    await until("回复结束", () =>
-      ui.view(
-        `d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)} && !d.querySelector('#new-session')?.disabled`,
-      ),
-    );
-    await ui.click("#prompt");
-    await ui.type("E2E 未发送草稿");
-  });
-  await step("收起再打开侧栏并检查恢复", async () => {
-    await ui.hideSidebar();
-    await ui.openSidebar();
-    await until("历史和草稿均恢复", () =>
-      ui.view(
-        `d.querySelector('#entries')?.textContent.includes('E2E 保留历史') && d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)} && d.querySelector('#prompt')?.value === 'E2E 未发送草稿'`,
-      ),
-    );
-  });
-  await step("点击新会话并检查历史清空", async () => {
-    await ui.click("#new-session");
-    await until("历史为空并显示起始页", () =>
-      ui.view(
-        `d.querySelector('#entries')?.children.length === 0 && d.querySelector('#empty')?.checkVisibility() && !d.querySelector('#new-session')?.disabled`,
-      ),
-    );
-  });
-});
+scenario(
+  "E2E-02",
+  "停止流式回复后继续提问",
+  async ({ ui, desktop, directory, artifacts, step }) => {
+    await step("发送慢速请求并看到部分回复", async () => {
+      await ui.click("#prompt");
+      await ui.type("E2E 慢速回复");
+      await ui.enter();
+      await until("停止按钮和部分回复可见", () =>
+        ui.view(
+          `d.querySelector('#stop')?.checkVisibility() && d.querySelector('.assistant')?.textContent.includes(${JSON.stringify(slowText)})`,
+        ),
+      );
+    });
+    await step("点击停止并等待模型连接关闭", async () => {
+      await ui.click("#stop");
+      await until("停止按钮隐藏并提示已停止", () =>
+        ui.view(
+          `!d.querySelector('#stop')?.checkVisibility() && [...d.querySelectorAll('.notice')].some(el => el.textContent === '已停止。')`,
+        ),
+      );
+      await until("模型收到流式连接取消", () => desktop.model.cancelled === 1);
+      artifacts.push(await desktop.screenshot(directory, "stopped.png"));
+    });
+    await step("发送下一轮并收到回复", async () => {
+      await ui.click("#prompt");
+      await ui.type("E2E 下一轮");
+      await ui.enter();
+      await until("下一轮收到最终回复", () =>
+        ui.view(
+          `d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)}`,
+        ),
+      );
+    });
+  },
+);
+
+scenario(
+  "E2E-03",
+  "重开侧栏保留草稿和历史，新会话清空历史",
+  async ({ ui, desktop, directory, artifacts, step }) => {
+    await step("发送一轮并填写未发送草稿", async () => {
+      await ui.click("#prompt");
+      await ui.type("E2E 保留历史");
+      await ui.enter();
+      await until("回复结束", () =>
+        ui.view(
+          `d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)} && !d.querySelector('#new-session')?.disabled`,
+        ),
+      );
+      await ui.click("#prompt");
+      await ui.type("E2E 未发送草稿");
+    });
+    await step("收起再打开侧栏并检查恢复", async () => {
+      await ui.hideSidebar();
+      await ui.openSidebar();
+      await until("历史和草稿均恢复", () =>
+        ui.view(
+          `d.querySelector('#entries')?.textContent.includes('E2E 保留历史') && d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)} && d.querySelector('#prompt')?.value === 'E2E 未发送草稿'`,
+        ),
+      );
+      artifacts.push(await desktop.screenshot(directory, "restored.png"));
+    });
+    await step("点击新会话并检查历史清空", async () => {
+      await ui.click("#new-session");
+      await until("历史为空并显示起始页", () =>
+        ui.view(
+          `d.querySelector('#entries')?.children.length === 0 && d.querySelector('#empty')?.checkVisibility() && !d.querySelector('#new-session')?.disabled`,
+        ),
+      );
+    });
+  },
+);
 
 const runCli = promisify(execFile);
 const startupRecordFile = "startup.jsonl";
@@ -293,6 +310,7 @@ for (const { id, failure, otherFailure, keepAlive } of [
           text,
         ).toEqual({ [failure]: true, [otherFailure]: false, confirm: true });
       });
+      artifacts.push(await desktop.screenshot(directory, "sidebar.png"));
       await step("点击在 Pi 终端中打开并核对旧进程和启动目录", async () => {
         await ui.click("button", "在 Pi 终端中打开");
         const tui = await waitForRecord("tui");
@@ -313,6 +331,7 @@ for (const { id, failure, otherFailure, keepAlive } of [
             : "";
         });
         await save("terminal-prompt.txt", prompt);
+        artifacts.push(await desktop.screenshot(directory, "terminal.png"));
         await ui.sendTerminalLine("");
         await until(
           "启动确认已关闭",

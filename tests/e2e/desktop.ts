@@ -195,6 +195,18 @@ export async function createDesktop(options: DesktopOptions = {}) {
       page = workbench.sessionId;
       return { cdp, page };
     },
+    /** 截当前工作台画面，供人工核对侧栏和终端界面。 */
+    async screenshot(directory: string, name: string) {
+      if (!cdp || !page) throw new Error("编辑器尚未启动");
+      await mkdir(directory, { recursive: true });
+      const { data } = await cdp.command<{ data: string }>(
+        "Page.captureScreenshot",
+        { format: "png", fromSurface: true },
+        page,
+      );
+      await writeFile(join(directory, name), Buffer.from(data, "base64"));
+      return name;
+    },
     async capture(directory: string) {
       const artifacts: string[] = [];
       await mkdir(directory, { recursive: true });
