@@ -176,10 +176,10 @@ T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/hos
 
 **Wave 28 — 更新定位与术语**
 
-- [ ] **T054** [P] 按术语节写明 `AgentPort`、`PiRpc`、JSONL/LF 分帧、`extension_ui_request` 与 `extension_ui_response` 的含义、行为和源码位置。迁移过的路径指到新文件 · `docs/syntax-notes.md`
-- [ ] **T055** [P] 更新当前实现的代码地图，写明端口依赖、共享 Pi 启动路径和原生终端入口，并修正旧 RPC 源码链接 · `ARCHITECTURE.md`
-- [ ] **T056** [P] 将可靠性清单的 RPC 触发路径切到 `src/host/pi/piRpc.ts`，核对既有用例定位并登记新增属性与桌面用例 · `docs/verification/reliability-checklist.md`
-- [ ] **T057** [P] 为完成的 AC-01～06 桌面路径补充用户动作、定位和可观察结果 · `docs/verification/feature-map.md`
+- [x] **T054** [P] 按术语节写明 `AgentPort`、`PiRpc`、JSONL/LF 分帧、`extension_ui_request` 与 `extension_ui_response` 的含义、行为和源码位置。迁移过的路径指到新文件 · `docs/syntax-notes.md`
+- [x] **T055** [P] 更新当前实现的代码地图，写明端口依赖、共享 Pi 启动路径和原生终端入口，并修正旧 RPC 源码链接 · `ARCHITECTURE.md`
+- [x] **T056** [P] 将可靠性清单的 RPC 触发路径切到 `src/host/pi/piRpc.ts`，核对既有用例定位并登记新增属性与桌面用例 · `docs/verification/reliability-checklist.md`
+- [x] **T057** [P] 为完成的 AC-01～06 桌面路径补充用户动作、定位和可观察结果 · `docs/verification/feature-map.md`
 
 在本地和独立干净运行环境分别用 `npm ci` 恢复锁定依赖，对同一个候选版本运行以下门禁。桌面用例使用回环模型和隔离配置，安装包用例均设置 `PI_E2E_VSIX=out/pi-vscode-0.0.1.vsix`。每个 `-t` 选中的用例须有 `passed` 结果，新增跳过数为零。记录命令、AC 或用例 ID、退出码、Git SHA、工作区状态、Pi/Node/编辑器版本和适用的 VSIX SHA-256。 [验证入口](../../../README.md#开发验证)
 

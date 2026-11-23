@@ -135,6 +135,19 @@ try {
 - `Extract` 从联合类型中保留满足条件的成员。`Reply<T>` 根据命令名称为不同请求匹配数据类型。
 - `ready` 和 `snapshot` 见 `src/chatView.ts`。侧栏收起时 VS Code 可以回收页面，重新加载后页面先发 `ready`，再用宿主给的 `snapshot` 恢复聊天记录。
 
+## `PiRpc`
+
+- `src/host/pi/piRpc.ts` 管一条 Pi 子进程：stdin 写命令、stdout 读记录、stderr 留作诊断。
+- 出站有两条独立通道。`request()` 发普通命令，按「ID 且命令名」结算 Promise，可选超时；`respond()` 只写一帧应答，不进 `pending`。扩展弹窗是在普通命令等待期间出现的，走请求队列会互相挡住。
+- `dispose()` 先关 stdin 让 Pi 自己收尾，3 秒后才发 `SIGKILL`；`waitForExit()` 等子进程和输出流都关掉，原生终端入口靠它确认工作目录已经交还。
+- `startupDetails()` 直接返回握手期的 stderr 和收到的 UI 方法，启动失败诊断用它，不去错误文本里反解。
+
+## `extension_ui_request` 与 `extension_ui_response`
+
+- Pi 扩展要弹窗时在 RPC 流里发 `extension_ui_request`。`id` 区分每次请求，`method` 决定后面带哪些字段：`select` 带 `options`，`confirm` 带 `message`，`input` 带 `placeholder`，`editor` 带 `prefill`；这四种要答复，`notify` 和 `set_editor_text` 不需要。
+- 应答用同一个 `id`，字段跟着 method 走：`confirm` 用 `confirmed`，其余三种用 `value`，取消时写 `cancelled: true`。写错的字段 Pi 不会当成答复。
+- `src/host/pi/piRpc.ts` 的 `respond()` 只负责把这一帧写进 stdin。谁可以答、能答几次由 `src/agentClient.ts` 的 `dialogs` 表决定：`answerDialog()` 领取后立即删除，所以重复提交和未知 ID 都不会写第二帧。
+
 ## `PassThrough` 与流式 UTF-8 解码
 
 - `PassThrough` 把写入的字节原样交给读取端。`tests/property/piRpc.test.ts` 用它精确控制进入生产解析器的字节块。

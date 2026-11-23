@@ -27,3 +27,43 @@
 | 发送 `E2E 保留历史`，收到回复后输入 `E2E 未发送草稿` | `#entries`、`#prompt` | 有一轮完整记录和未发送的草稿 |
 | 从命令面板运行 `View: Toggle Secondary Side Bar Visibility`，再运行 `Pi: 打开侧栏` | Secondary Side Bar、`#entries`、`#prompt` | 侧栏先隐藏后出现，恢复用户消息、回复和草稿 |
 | 点击「＋ 新会话」 | `#new-session`、`#entries`、`#empty` | 旧历史清空，起始页可见，可以继续提问 |
+
+## AC-01 命令选择器随项目信任变化
+
+工作区信任关闭（`security.workspace.trust.enabled: false`），靠独立 Pi 配置的 `defaultProjectTrust` 决定项目扩展是否加载。两条用例用同一份 `.pi/extensions/project.ts`。
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 点击「＋ 命令」，输入 `fixture-project-command` | `#command`、Quick Pick 行 | `defaultProjectTrust: "always"` 时恰好一条：label 为命令名，描述为「项目扩展提供的测试命令」，来源为「项目」 |
+| 同上，改用 `defaultProjectTrust: "never"` 启动 | 同一条 Quick Pick | 该名称的条目为 0，筛选框里仍能输入（`llama`、`mcp` 不断言） |
+
+## AC-02 四种对话框重复提交
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 从「＋ 命令」依次选出四条对话框命令并提交 | `#command`、`#prompt` | 草稿变成 `/fixture-dialog-<method>`，提交后待答区显示对应标题 |
+| 选择、确认直接点答复按钮；文本和多行编辑先填内容再提交；每种连点两次 | `#dialog-fields` 内按钮与输入框 | 侧栏只出现一次对应预设结果，待答区隐藏，草稿清空 |
+
+## AC-04 项目扩展与本地包各返回自己的结果
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 从命令选择器依次选出 `fixture-project-command` 与 `fixture-package-command` 并提交 | `#command`、Quick Pick 的 label／description／detail | 两条各一行：来源分别是「项目」和「用户」，描述与声明一致 |
+| 等待命令完成 | `.entry.notice` | 分别显示 `AC-04 项目命令已完成` 和 `AC-04 本地包命令已完成` |
+
+## AC-05 扩展模型调用工具并在钩子中通知
+
+独立 Pi 配置加载 `modelTool.ts`，扩展把 provider `fixture-ext` 指向本机回环模型服务。
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 点击模型控件，输入 `fixture-tool-model` | `#model`、Quick Pick 行 | 一条 `label: fixture-tool-model`、`description: fixture-ext`；选中后控件显示 `fixture-ext/fixture-tool-model` |
+| 发送 `AC-05 调用扩展工具` | `#prompt`、`.tool`、`.entry.notice`、`.assistant` | 本地模型收到该提问；工具卡片为 `fixture_rpc_tool` 且完成，展开后输出 `AC-05 工具结果`；出现通知 `AC-05 钩子通知`；回复为 `AC-05 固定回复` |
+
+## AC-06 命令失败后继续提问
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 从「＋ 命令」选出 `fixture-error-command` 并提交 | `#command`、`.entry.error` | 错误条目包含 `AC-06 预设失败文本 <fixture-error>` 和来源行 |
+| 紧接着输入一条普通提问 | `#prompt`、`prompt_result`、本地模型请求 | 提问被接受，模型收到原文；从提交失败命令到此刻，工作台新增的 error 级通知为 0 |
+

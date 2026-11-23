@@ -10,10 +10,11 @@
 | R-04 侧栏恢复和会话重置 | `src/chatView.ts`、`src/protocol.ts`、`src/agentClient.ts` 的快照或新会话、`src/webview.ts` 的草稿或恢复 | 跑 `SESSION-01` 和 `E2E-03`。收起并重开保留本窗口历史与草稿，新会话清空历史。 | Webview 回收后的快照握手，`src/chatView.ts` 的 `ready` |
 | R-05 选区和工作区边界 | `src/chatView.ts` 的选区、路径或工作目录，`src/extension.ts` 或 `package.json` 的工作区信任 | 跑 `E2E-01` 验证允许的选区和真实文件改动。边界逻辑有改动时，手动在多根工作区选中非 Pi 根目录的代码，确认提示出现且草稿未变。在受限工作区检查 Pi 不启动。 | `src/chatView.ts` 的工作区归属校验，扩展工作区信任声明 |
 | R-06 Markdown 输出 | `src/webview.ts` 的 Markdown、净化或链接，或 `src/chatView.ts` 的内容安全策略 | 跑 `E2E-01` 验证加粗、代码块和远程图片过滤。净化策略有改动时，为受影响的标签或链接增加回归用例，断言页面过滤后的结果。 | Webview 对模型输出应用内容净化 |
+| R-07 扩展命令、待答提示和错误 | `src/agentClient.ts` 的 `pickCommand`、待答表或 `extension_error`，`src/chatView.ts` 的命令选择器，`src/webview.ts` 的命令按钮或待答区，`src/protocol.ts` 的对应动作 | 跑 `AC-01`、`AC-02`、`AC-06`，并确认 `T036`、`T037` 仍通过。项目命令随 Pi 的项目信任出现或消失；同一条提示重复提交只写一帧、只出一条结果；失败命令显示带来源的错误，之后仍能提问。 | `tests/e2e/sidebar.test.ts` 的 `AC-01`～`AC-06` 与两次红灯修正 |
 
 选择示例。修改 `src/host/pi/piRpc.ts` 的分帧实现时选 R-02。修改 `src/webview.ts` 的草稿恢复时选 R-04，修改 Markdown 则选 R-06。修改 `package.json` 的侧栏注册或打包脚本时选 R-01。
 
-用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`，`SESSION-01`、`SESSION-02` 在 `tests/integration/agentClient.test.ts`，`E2E-01/02/03` 在 `tests/e2e/sidebar.test.ts`。
+用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`，`SESSION-01`、`SESSION-02` 在 `tests/integration/agentClient.test.ts`，`E2E-01/02/03` 与桌面验收 `AC-01`～`AC-06` 在 `tests/e2e/sidebar.test.ts`，对话框真实 Pi 帧计数在 `tests/integration/piExtensionDialogs.test.ts`，命令与错误属性在 `tests/property/agentClient.test.ts`。
 
 ## 属性测试
 
@@ -28,3 +29,5 @@
 | --- | --- | --- |
 | R-02 JSONL 分帧 | 将合法消息编码为 UTF-8 字节，按生成的切点送入生产代码使用的解码与分帧逻辑。覆盖多字节字符中间、LF 前后、单块多帧，以及最后一帧暂缺 LF。 | 每次送入数据后，已收到 LF 的消息按原顺序恰好交付一次，内容与源消息一致。用源消息及其已知的字节结束位置计算预期。 |
 | R-03 正常回复的发送状态 | 生成符合协议的提问接受、`agent_end`、`agent_settled` 与再次发送尝试的顺序。 | 正常回复在 `agent_settled` 前拒绝再次发送，结束后恢复可发送。通过公开状态和 `prompt_result` 验证。 |
+| R-07 扩展提示的应答 | 生成 `select`、`confirm`、`input`、`editor` 四种提示和匹配答复，插入重复提交、未知 ID、快照重建、断开重连与非待答通知。 | 首次答复在命令结算前按原 ID 和对应字段写一次，重复与失效答复为零；断开后清空待答项，旧连接的结果不改新快照。 |
+| R-07 扩展错误的来源 | 生成 `extension_error` 的文本、来源文件和事件名，后接 `handled` 的提问确认。 | 错误条目含原文和来源，侧栏回到空闲，下一条普通提问仍被接受。 |
