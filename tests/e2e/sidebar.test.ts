@@ -1,4 +1,4 @@
-// E2E：通过实际输入验证文件修改、会话恢复和启动失败后进入终端。
+// E2E：用真实输入验证文件修改、会话恢复、启动失败、扩展命令与模型工具。
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";

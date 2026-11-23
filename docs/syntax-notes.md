@@ -155,7 +155,7 @@ try {
 
 ## `fast-check` 的 `seed` 和 `path`
 
-- `seed` 确定生成输入的顺序，`path` 定位缩减后的输入。`RPC-P01` 和 `T012` 从 `FC_SEED` 和 `FC_PATH` 读取这两个值，重放同一个反例。
+- `seed` 确定生成输入的顺序，`path` 定位缩减后的输入。`RPC-P01`、`T012` 和 `T037` 从 `FC_SEED` 和 `FC_PATH` 读取这两个值，重放同一个反例。
 
 ## 手动结算的 Promise（`tests/property/agentClient.test.ts`）
 

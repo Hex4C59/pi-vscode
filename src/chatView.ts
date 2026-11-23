@@ -1,4 +1,4 @@
-// 侧栏：把 Pi 会话接到 webview，给它提供 VS Code 的模型选择和编辑器选区。
+// 侧栏：把 Pi 会话接到 webview，给它提供 VS Code 的模型、命令选择和编辑器选区。
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { AgentClient } from "./agentClient";
