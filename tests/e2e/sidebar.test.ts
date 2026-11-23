@@ -14,6 +14,16 @@ import {
 } from "../fixtures/pi-extension-rpc/dialogs";
 import { errorCommand, errorCommandMessage } from "../fixtures/pi-extension-rpc/errors";
 import {
+  toolModel,
+  toolModelUrlEnv,
+  toolName,
+  toolNotifyText,
+  toolPrompt,
+  toolReplyText,
+  toolProvider,
+  toolResultText,
+} from "../fixtures/pi-extension-rpc/modelTool";
+import {
   packageCommand,
   packageCommandDescription,
   packageCommandResult,
@@ -511,6 +521,87 @@ scenario(
         await Promise.all([
           copyFile("tests/fixtures/pi-extension-rpc/errors.ts", join(extensions, "errors.ts")),
           writeFile(settingsPath, JSON.stringify({ ...settings, defaultProjectTrust: "always" })),
+        ]);
+      },
+    }),
+  },
+);
+
+// 扩展 provider 指向同一个回环模型服务，模型从侧栏选择器切过去，
+// 由它返回工具调用，工具结果钩子再发一条通知。
+scenario(
+  "AC-05",
+  "扩展模型调用工具并在钩子中通知",
+  async ({ ui, desktop, directory, artifacts, step }) => {
+    await step("从模型选择器核对并切到扩展模型", async () => {
+      await ui.click("#model");
+      await until("模型选择器已打开", ui.quickPickOpen);
+      await ui.filterQuickPick(toolModel);
+      await until("筛选出一行", async () => (await ui.quickPickItems()).length === 1);
+      const items = await ui.quickPickItems();
+      await writeFile(join(directory, "model.json"), JSON.stringify(items, null, 2));
+      artifacts.push("model.json");
+      expect(items[0]).toEqual({ label: toolModel, description: toolProvider, detail: "" });
+      await ui.selectQuickPick(toolModel);
+      await until("侧栏显示扩展模型", () =>
+        ui.view<boolean>(
+          `d.querySelector('#model')?.textContent === ${JSON.stringify(`${toolProvider}/${toolModel}`)}`,
+        ),
+      );
+    });
+    await step("发送工具调用提问", async () => {
+      await ui.click("#prompt");
+      await ui.type(toolPrompt);
+      await ui.enter();
+      await until("本地模型收到提问", () =>
+        desktop.model.requests.some(
+          ({ role, text }) => role === "user" && text.includes(toolPrompt),
+        ),
+      );
+    });
+    await step("核对工具卡片、钩子通知和固定回复", async () => {
+      await until("工具调用完成", () =>
+        ui.view<boolean>(
+          `d.querySelector('.tool summary')?.textContent.includes(${JSON.stringify(toolName)}) && d.querySelector('.tool [data-status="done"]')?.textContent === '完成'`,
+        ),
+      );
+      await ui.click(".tool summary");
+      const output = await until("工具输出可见", () =>
+        ui.view<string | undefined>(
+          `[...d.querySelectorAll('details.tool[open] pre')].at(-1)?.textContent`,
+        ),
+      );
+      expect(output).toContain(toolResultText);
+      await until("钩子通知可见", () =>
+        ui.view<boolean>(
+          `[...d.querySelectorAll('.entry.notice')].some(el => el.textContent.trim() === ${JSON.stringify(toolNotifyText)})`,
+        ),
+      );
+      await until("显示固定回复", () =>
+        ui.view<boolean>(`[...d.querySelectorAll('.assistant')]
+          .some(el => el.textContent.includes(${JSON.stringify(toolReplyText)}))`),
+      );
+      const users = desktop.model.requests.filter(({ role }) => role === "user");
+      await writeFile(join(directory, "requests.json"), JSON.stringify(users, null, 2));
+      artifacts.push("requests.json");
+      artifacts.push(await desktop.screenshot(directory, "tool.png"));
+    });
+  },
+  {
+    desktop: (directory) => ({
+      env: { [toolModelUrlEnv]: join(directory, "model-url.txt") },
+      async prepare({ workspace, agentDir, modelUrl }) {
+        const extensions = join(workspace, ".pi", "extensions");
+        const settingsPath = join(agentDir, "settings.json");
+        const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+        await mkdir(extensions, { recursive: true });
+        await Promise.all([
+          copyFile(
+            "tests/fixtures/pi-extension-rpc/modelTool.ts",
+            join(extensions, "modelTool.ts"),
+          ),
+          writeFile(settingsPath, JSON.stringify({ ...settings, defaultProjectTrust: "always" })),
+          writeFile(join(directory, "model-url.txt"), `${modelUrl}\n`),
         ]);
       },
     }),

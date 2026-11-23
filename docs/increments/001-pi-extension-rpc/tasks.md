@@ -150,25 +150,25 @@ T017、T020、T021、T022 按以下波次修改。传输实现只保留 `src/hos
 
 **Wave 24 — 注册扩展与固定模型输入**
 
-- [ ] **T048** [P] 提供真实 Pi 测试扩展。用 `pi.registerProvider` 注册 provider `fixture-ext` 和聊天模型 `fixture-tool-model`，注册工具 `fixture_rpc_tool`。提供固定工具结果，`tool_result` 钩子按该工具名发预设 `notify`。provider 指向用例的回环模型地址 · `tests/fixtures/pi-extension-rpc/modelTool.ts`
-- [ ] **T049** [P] 在本地 SSE 服务为模型 `fixture-tool-model` 和测试提问 `AC-05 调用扩展工具` 添加分支。首轮返回 `fixture_rpc_tool` 的 `tool_calls`，收到工具结果后回固定正文并记录实际请求。沿用原有修改文件、慢回复和默认分支 · `tests/fixtures/fake-model-server.ts`
+- [x] **T048** [P] 提供真实 Pi 测试扩展。用 `pi.registerProvider` 注册 provider `fixture-ext` 和聊天模型 `fixture-tool-model`，注册工具 `fixture_rpc_tool`。提供固定工具结果，`tool_result` 钩子按该工具名发预设 `notify`。provider 指向用例的回环模型地址 · `tests/fixtures/pi-extension-rpc/modelTool.ts`
+- [x] **T049** [P] 在本地 SSE 服务为模型 `fixture-tool-model` 和测试提问 `AC-05 调用扩展工具` 添加分支。首轮返回 `fixture_rpc_tool` 的 `tool_calls`，收到工具结果后回固定正文并记录实际请求。沿用原有修改文件、慢回复和默认分支 · `tests/fixtures/fake-model-server.ts`
 
 ### Tests
 
 **Wave 25 — 真实模型路径**
 
-- [ ] **T050** 新增桌面用例 AC-05。在受信任的临时工作区将 T048 放入 `.pi/extensions/`，通过独立 Pi 配置把模型指向 T049 的回环地址并使用测试占位值。先确认 fixture 在真实 Pi 中可用，再从侧栏模型选择控件核对同一条目的 label 为 `fixture-tool-model`、description 为 `fixture-ext`。选中后发送 `AC-05 调用扩展工具`，核对本地模型实际收到该提问、侧栏工具名及预设结果和钩子通知。先运行确认失败，贴出失败输出。已通过的断言纳入基线 · `tests/e2e/sidebar.test.ts`
+- [x] **T050** 新增桌面用例 AC-05。在受信任的临时工作区将 T048 放入 `.pi/extensions/`，通过独立 Pi 配置把模型指向 T049 的回环地址并使用测试占位值。先确认 fixture 在真实 Pi 中可用，再从侧栏模型选择控件核对同一条目的 label 为 `fixture-tool-model`、description 为 `fixture-ext`。选中后发送 `AC-05 调用扩展工具`，核对本地模型实际收到该提问、侧栏工具名及预设结果和钩子通知。先运行确认失败，贴出失败输出。已通过的断言纳入基线 · `tests/e2e/sidebar.test.ts`
 
 ### Implementation
 
 **Wave 26 — 映射模型和事件**
 
-- [ ] **T051** 按 T050 的红灯定位 Pi 适配，保证 `get_available_models` 与 `set_model` 保留模型 `id` 和 `provider`，工具事件携带调用 ID、工具名与结果，`notify` 携带钩子文本。已满足的映射直接复用 · `src/host/pi/piAgent.ts`
+- [x] **T051** 按 T050 的红灯定位 Pi 适配，保证 `get_available_models` 与 `set_model` 保留模型 `id` 和 `provider`，工具事件携带调用 ID、工具名与结果，`notify` 携带钩子文本。已满足的映射直接复用 · `src/host/pi/piAgent.ts`
 
 **Wave 27 — 会话展示与模型选择**
 
-- [ ] **T052** [P] 按 T050 的红灯校正会话层的工具记录与通知映射，沿同一调用 ID 更新已有工具卡，钩子通知沿用纯文本通知记录。已满足的映射直接复用 · `src/agentClient.ts`
-- [ ] **T053** [P] 按 T050 的红灯核对 Quick Pick 渲染和选择。以 `model.id` 填 label，以 `model.provider` 填 description，提交同一条目的标识。已满足的路径直接复用 · `src/chatView.ts`
+- [x] **T052** [P] 按 T050 的红灯校正会话层的工具记录与通知映射，沿同一调用 ID 更新已有工具卡，钩子通知沿用纯文本通知记录。已满足的映射直接复用 · `src/agentClient.ts`
+- [x] **T053** [P] 按 T050 的红灯核对 Quick Pick 渲染和选择。以 `model.id` 填 label，以 `model.provider` 填 description，提交同一条目的标识。已满足的路径直接复用 · `src/chatView.ts`
 
 **Checkpoint** 执行 `npm run test:e2e -- -t 'AC-05'`。模型条目、侧栏工具记录与钩子通知逐项通过，报告附固定模型请求摘要。
 

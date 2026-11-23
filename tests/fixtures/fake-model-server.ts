@@ -1,6 +1,7 @@
 // 本地模型：用预设的 SSE 响应驱动真实 Pi，记录可独立检查的请求与取消。
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { toolModel, toolName, toolPrompt, toolReplyText } from "./pi-extension-rpc/modelTool";
 
 export const originalText = "hello from workspace";
 export const editedText = "edited through Pi";
@@ -36,6 +37,27 @@ export async function startFakeModel() {
       );
     };
     send({ role: "assistant" });
+    // 扩展模型的回合：第一步回工具调用，拿到工具结果后再回固定正文。
+    if (model === toolModel) {
+      const toolTurn = messages.some((message) => message.role === "tool");
+      if (toolTurn) send({ content: toolReplyText });
+      else {
+        const args = { text: toolPrompt };
+        send({
+          tool_calls: [
+            {
+              index: 0,
+              id: "call_fixture_tool",
+              type: "function",
+              function: { name: toolName, arguments: JSON.stringify(args) },
+            },
+          ],
+        });
+      }
+      send({}, toolTurn ? "stop" : "tool_calls");
+      res.end("data: [DONE]\n\n");
+      return;
+    }
     if (last.role === "user" && text.includes("E2E 慢速回复")) {
       send({ content: slowText });
       res.once("close", () => {
