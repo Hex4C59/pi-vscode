@@ -50,6 +50,7 @@ export type WebviewToHost =
         | "stop"
         | "new_session"
         | "pick_session"
+        | "rename_session"
         | "pick_model"
         | "pick_command"
         | "attach_selection"

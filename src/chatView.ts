@@ -66,6 +66,7 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
       <span id="session-name">未连接</span>
       <span id="session-id" class="session-id"></span>
     </button>
+    <button id="rename-session" class="quiet" type="button" disabled>改名</button>
     <span id="workspace" class="workspace"></span>
     <button id="new-session" class="quiet" type="button" disabled>＋ 新会话</button>
   </header>
@@ -126,6 +127,16 @@ export class PiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
         break;
       case "new_session":
         void this.session.newSession();
+        break;
+      case "rename_session":
+        void this.session.renameSession(async (current) => {
+          const name = await vscode.window.showInputBox({
+            prompt: "会话名称",
+            value: current ?? "",
+            validateInput: (value) => (value.trim() ? undefined : "名称不能为空"),
+          });
+          return name;
+        });
         break;
       case "pick_session":
         void this.session.pickSession(async (sessions) => {

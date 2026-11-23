@@ -286,14 +286,16 @@ function createSwitchFixture() {
   const b: SessionFixture = { id: "session-b", path: "/sessions/b.jsonl", entries: ["B 的记录"] };
   const empty: SessionFixture = { id: "session-empty", path: "/sessions/empty.jsonl", entries: [] };
   let current = a;
+  let sessionName: string | undefined;
   let emit: (event: AgentEvent) => void = () => {};
   const switchCalls: string[] = [];
+  let getEntriesCalls = 0;
   const pendingSwitches: Array<{
     path: string;
     resolve: (result: { cancelled: boolean }) => void;
   }> = [];
   const prompts: string[] = [];
-  const acceptances: Array<(disposition: "started" | "handled") => void> = [];
+  const acceptances: Array<(disposition: "started" | "handled" | "queued") => void> = [];
   const listCalls: number[] = [];
   const remembers: string[] = [];
   let newCalls = 0;
@@ -315,8 +317,12 @@ function createSwitchFixture() {
         model: { provider: "fixture", id: "local" },
         sessionId: current.id,
         sessionFile: current.path,
+        ...(sessionName ? { sessionName } : {}),
       }),
-    getEntries: () => Promise.resolve(history(current)),
+    getEntries: () => {
+      getEntriesCalls += 1;
+      return Promise.resolve(history(current));
+    },
     switchSession(path) {
       switchCalls.push(path);
       return new Promise((resolve) => pendingSwitches.push({ path, resolve }));
@@ -331,6 +337,7 @@ function createSwitchFixture() {
     newSession() {
       newCalls += 1;
       current = empty;
+      sessionName = undefined;
       return Promise.resolve({ cancelled: false });
     },
     listModels: () => Promise.resolve([]),
@@ -372,9 +379,21 @@ function createSwitchFixture() {
   return {
     session,
     messages,
+    a,
+    b,
+    empty,
     port: {
       emit: (event: AgentEvent) => emit(event),
-      acceptPrompts: () => acceptances.shift()?.("started"),
+      acceptPrompts: (disposition: "started" | "handled" | "queued" = "started") =>
+        acceptances.shift()?.(disposition),
+      setCurrent: (session: SessionFixture, name?: string) => {
+        current = session;
+        sessionName = name;
+      },
+      setName: (name: string | undefined) => {
+        sessionName = name;
+      },
+      getEntriesCalls: () => getEntriesCalls,
       resolveSwitch: (index: number, cancelled = false) => {
         const pending = pendingSwitches[index];
         const target = [a, b, empty].find((item) => item.path === pending.path);
@@ -480,3 +499,63 @@ async function sessionSnapshot(session: ChatSession) {
       }
     : undefined;
 }
+
+test("SESSION-05 Pi 取消切换时保留身份和历史", async () => {
+  const fixture = createSwitchFixture();
+  const { session } = fixture;
+  try {
+    await session.connect();
+    const before = await sessionSnapshot(session);
+    const entriesBefore = fixture.port.getEntriesCalls();
+    const switching = session.switchTo(fixture.b.path, fixture.b.id);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fixture.switchCalls).toEqual([fixture.b.path]);
+
+    fixture.port.resolveSwitch(0, true);
+    await switching;
+    expect(await sessionSnapshot(session)).toMatchObject({
+      phase: "idle",
+      session: { id: fixture.a.id },
+      entries: before?.entries,
+    });
+    expect(fixture.port.getEntriesCalls()).toBe(entriesBefore);
+  } finally {
+    session.dispose();
+  }
+});
+
+test.each(["started", "queued"] as const)(
+  "SESSION-06 %s 命令不刷新 Pi 扩展切换后的会话",
+  async (disposition) => {
+    const fixture = createSwitchFixture();
+    const { session } = fixture;
+    try {
+      await session.connect();
+      const command = session.submitPrompt("/switch");
+      fixture.port.setCurrent(fixture.b);
+      fixture.port.acceptPrompts("handled");
+      await command;
+      expect((await sessionSnapshot(session))?.session).toMatchObject({ id: fixture.b.id });
+      expect(await sessionSnapshot(session)).toMatchObject({ entries: ["B 的记录"] });
+
+      fixture.port.setName("命令改名");
+      const rename = session.submitPrompt("/rename");
+      fixture.port.acceptPrompts("handled");
+      await rename;
+      expect(await sessionSnapshot(session)).toMatchObject({
+        session: { id: fixture.b.id, name: "命令改名" },
+      });
+
+      fixture.port.setCurrent(fixture.a);
+      const entriesBefore = fixture.port.getEntriesCalls();
+      const prompt = session.submitPrompt(`/${disposition}`);
+      fixture.port.acceptPrompts(disposition);
+      await prompt;
+      expect((await sessionSnapshot(session))?.session).toMatchObject({ id: fixture.b.id });
+      expect(fixture.port.getEntriesCalls()).toBe(entriesBefore);
+      fixture.port.emit({ type: "agent_settled", aborted: false });
+    } finally {
+      session.dispose();
+    }
+  },
+);

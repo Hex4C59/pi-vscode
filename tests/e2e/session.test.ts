@@ -1,7 +1,10 @@
 // 桌面用例：窗口重载后的会话恢复、空会话身份和原文件缺失说明。
-import { readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { expect } from "vitest";
 import { finalText } from "../fixtures/fake-model-server";
+import { cancelSwitchLog, cancelSwitchMarker } from "../fixtures/session-core/cancelSwitch";
+import { switchCommand } from "../fixtures/session-core/switchSession";
 import { until } from "./cdp";
 import { listPiSessions, sessionFiles } from "./piSessions";
 import { scenario } from "./scenario";
@@ -9,6 +12,9 @@ import { scenario } from "./scenario";
 type Ui = Parameters<Parameters<typeof scenario>[2]>[0]["ui"];
 
 async function sendPrompt(ui: Ui, text: string) {
+  await until("回到可发送状态", () =>
+    ui.view(`!d.querySelector('#new-session')?.disabled && !d.querySelector('#model')?.disabled`),
+  );
   const before = await ui.view<number>(`d.querySelectorAll('.assistant').length`);
   await ui.click("#prompt");
   await ui.type(text);
@@ -207,3 +213,219 @@ scenario("E2E-06", "切换会话后只显示目标记录并写入目标文件", 
     expect(bId).not.toBe(aId);
   });
 });
+
+async function installProjectExtension(
+  workspace: string,
+  agentDir: string,
+  source: string,
+  target: string,
+) {
+  const extensions = join(workspace, ".pi", "extensions");
+  const settingsPath = join(agentDir, "settings.json");
+  const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+  await mkdir(extensions, { recursive: true });
+  await Promise.all([
+    copyFile(source, join(extensions, target)),
+    writeFile(settingsPath, JSON.stringify({ ...settings, defaultProjectTrust: "always" })),
+  ]);
+}
+
+scenario(
+  "E2E-07",
+  "Pi 扩展取消切换时保留会话 B",
+  async ({ ui, desktop, step }) => {
+    let aId = "";
+    let aPath = "";
+    let bId = "";
+    let bPath = "";
+    let notices: Awaited<ReturnType<Ui["recordNotifications"]>> | undefined;
+
+    await step("准备 A、B 两条会话并放入取消标记", async () => {
+      await sendPrompt(ui, "E2E 取消 A");
+      aId = await sessionId(ui);
+      const sessionsA = await listPiSessions(desktop);
+      const a = sessionsA.find((session) => session.id === aId);
+      expect(a, JSON.stringify(sessionsA)).toBeTruthy();
+      aPath = a!.path;
+
+      await ui.click("#new-session");
+      await until("进入新的空会话", async () => (await ui.session()).id !== aId);
+      await sendPrompt(ui, "E2E 取消 B");
+      bId = await sessionId(ui);
+      const sessionsB = await listPiSessions(desktop);
+      const b = sessionsB.find((session) => session.id === bId);
+      expect(b, JSON.stringify(sessionsB)).toBeTruthy();
+      bPath = b!.path;
+      await writeFile(join(desktop.workspace, cancelSwitchMarker), "");
+      notices = await ui.recordNotifications();
+    });
+
+    await step("选择 A 时被扩展取消，仍保留 B 并继续写入 B", async () => {
+      await ui.openSessionPicker();
+      await ui.selectQuickPick("E2E 取消 A");
+      await until("取消扩展记录了 resume", async () => {
+        const log = await readFile(join(desktop.workspace, cancelSwitchLog), "utf8").catch(
+          () => "",
+        );
+        return log.includes('"reason":"resume"');
+      });
+      expect((await ui.session()).id).toBe(bId);
+      const entries = await ui.view<string>(`d.querySelector('#entries')?.textContent ?? ''`);
+      expect(entries).toContain("E2E 取消 B");
+      expect(entries).not.toContain("E2E 取消 A");
+      const sessions = await listPiSessions(desktop);
+      expect(sessions.find((session) => session.id === bId)?.path).toBe(bPath);
+
+      const aBefore = await readFile(aPath, "utf8");
+      await sendPrompt(ui, "E2E 取消后写入 B");
+      expect(await readFile(bPath, "utf8")).toContain("E2E 取消后写入 B");
+      expect(await readFile(aPath, "utf8")).toBe(aBefore);
+      const added = await notices!.stop();
+      expect(added.filter((notification) => notification.severity === "error")).toEqual([]);
+    });
+  },
+  {
+    desktop: () => ({
+      async prepare({ workspace, agentDir }) {
+        await installProjectExtension(
+          workspace,
+          agentDir,
+          "tests/fixtures/session-core/cancelSwitch.ts",
+          "cancelSwitch.ts",
+        );
+      },
+    }),
+  },
+);
+
+scenario("E2E-08", "改名同步标题、选择器和会话文件", async ({ ui, desktop, step }) => {
+  let id = "";
+  let path = "";
+  let contentBefore = "";
+
+  await step("给会话改名并核对三处记录", async () => {
+    await sendPrompt(ui, "E2E 改名会话");
+    id = await sessionId(ui);
+    const sessions = await listPiSessions(desktop);
+    const current = sessions.find((session) => session.id === id);
+    expect(current, JSON.stringify(sessions)).toBeTruthy();
+    path = current!.path;
+    contentBefore = await readFile(path, "utf8");
+
+    await ui.click("#rename-session");
+    await ui.typeInInputBox("会话-002");
+    await ui.submitInputBox();
+    await until("标题更新为新名称", async () => (await ui.session()).name === "会话-002");
+    expect((await ui.session()).text).toContain("会话-002");
+    expect((await ui.session()).id).toBe(id);
+
+    await ui.openSessionPicker();
+    const items = await ui.quickPickItems();
+    expect(
+      items.some((item) => item.label === "会话-002"),
+      JSON.stringify(items),
+    ).toBe(true);
+    await ui.selectQuickPick("会话-002");
+    await until("选择当前会话后回到空闲", () => ui.view(`!d.querySelector('#session')?.disabled`));
+
+    const records = (await readFile(path, "utf8"))
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { type?: string; name?: string });
+    expect(records).toContainEqual(
+      expect.objectContaining({ type: "session_info", name: "会话-002" }),
+    );
+    const afterSessions = await listPiSessions(desktop);
+    expect(afterSessions.find((session) => session.id === id)?.path).toBe(path);
+  });
+
+  await step("取消输入不改变标题和会话文件", async () => {
+    const before = await ui.session();
+    const fileBefore = await readFile(path, "utf8");
+    await ui.click("#rename-session");
+    await ui.typeInInputBox("不会被提交");
+    await ui.cancelInputBox();
+    await until("输入框关闭", async () => !(await ui.quickPickOpen()));
+    expect(await ui.session()).toMatchObject({ id: before.id, name: before.name });
+    expect(await readFile(path, "utf8")).toBe(fileBefore);
+  });
+
+  await step("提交空名称被校验拦截", async () => {
+    const before = await ui.session();
+    const fileBefore = await readFile(path, "utf8");
+    await ui.click("#rename-session");
+    await ui.typeInInputBox("");
+    await ui.submitInputBox();
+    expect(await ui.quickPickOpen()).toBe(true);
+    expect(await ui.session()).toMatchObject({ id: before.id, name: before.name });
+    expect(await readFile(path, "utf8")).toBe(fileBefore);
+    await ui.cancelInputBox();
+    await until("输入框关闭", async () => !(await ui.quickPickOpen()));
+    expect(contentBefore).not.toHaveLength(0);
+  });
+});
+
+scenario(
+  "E2E-09",
+  "Pi 扩展命令切换后侧栏跟随目标会话",
+  async ({ ui, desktop, step }) => {
+    let aId = "";
+    let aPath = "";
+    let bPath = "";
+    let bBefore = "";
+
+    await step("准备 A、B 两条会话并运行扩展切换命令", async () => {
+      await sendPrompt(ui, "E2E 命令 A");
+      aId = await sessionId(ui);
+      const sessionsA = await listPiSessions(desktop);
+      const a = sessionsA.find((session) => session.id === aId);
+      expect(a, JSON.stringify(sessionsA)).toBeTruthy();
+      aPath = a!.path;
+
+      await ui.click("#new-session");
+      await until("进入新的空会话", async () => (await ui.session()).id !== aId);
+      await sendPrompt(ui, "E2E 命令 B");
+      const bId = await sessionId(ui);
+      const sessionsB = await listPiSessions(desktop);
+      const b = sessionsB.find((session) => session.id === bId);
+      expect(b, JSON.stringify(sessionsB)).toBeTruthy();
+      bPath = b!.path;
+      bBefore = await readFile(bPath, "utf8");
+
+      await ui.click("#command");
+      await until("命令选择器打开", ui.quickPickOpen);
+      await ui.filterQuickPick(switchCommand);
+      await ui.selectQuickPick(switchCommand);
+      await until("命令名填入草稿", () =>
+        ui.view(`d.querySelector('#prompt')?.value === ${JSON.stringify(`/${switchCommand}`)}`),
+      );
+      await ui.click("#prompt");
+      await ui.enter();
+      await until("命令结算后侧栏跟随 A", async () => (await ui.session()).id === aId);
+    });
+
+    await step("确认历史和写入目标都切换到 A", async () => {
+      const entries = await ui.view<string>(`d.querySelector('#entries')?.textContent ?? ''`);
+      expect(entries).toContain("E2E 命令 A");
+      expect(entries).not.toContain("E2E 命令 B");
+      const sessions = await listPiSessions(desktop);
+      expect(sessions.find((session) => session.id === aId)?.path).toBe(aPath);
+      await sendPrompt(ui, "E2E 命令切换后写入 A");
+      expect(await readFile(aPath, "utf8")).toContain("E2E 命令切换后写入 A");
+      expect(await readFile(bPath, "utf8")).toBe(bBefore);
+    });
+  },
+  {
+    desktop: () => ({
+      async prepare({ workspace, agentDir }) {
+        await installProjectExtension(
+          workspace,
+          agentDir,
+          "tests/fixtures/session-core/switchSession.ts",
+          "switchSession.ts",
+        );
+      },
+    }),
+  },
+);

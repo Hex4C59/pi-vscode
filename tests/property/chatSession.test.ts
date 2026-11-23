@@ -747,6 +747,170 @@ test("SESSION-P01 切换串行、取消保留快照，重连使用最后目标",
   );
 });
 
+type CommandSession = { id: string; path: string; entries: string[] };
+
+/** 命令后刷新和改名用的可控连接，提问接受由用例决定。 */
+function createCommandFixture() {
+  const a: CommandSession = { id: "session-a", path: "/sessions/a.jsonl", entries: ["A"] };
+  const b: CommandSession = { id: "session-b", path: "/sessions/b.jsonl", entries: ["B"] };
+  let current = a;
+  let name: string | undefined;
+  let emit: (event: AgentEvent) => void = () => {};
+  const acceptances: Array<(disposition: PromptDisposition) => void> = [];
+  const setNames: string[] = [];
+  let getEntriesCalls = 0;
+  let disposed = 0;
+
+  const history = (session: CommandSession) => {
+    const entries = session.entries.map((text, index) => ({
+      type: "message" as const,
+      id: `${session.id}-${index}`,
+      parentId: index ? `${session.id}-${index - 1}` : null,
+      message: { role: "user" as const, text },
+    }));
+    return { entries, leafId: entries.at(-1)?.id ?? null };
+  };
+  const connection: AgentConnection = {
+    getState: () =>
+      Promise.resolve({
+        model: { provider: "fixture", id: "local" },
+        sessionId: current.id,
+        sessionFile: current.path,
+        ...(name ? { sessionName: name } : {}),
+      }),
+    getEntries: () => {
+      getEntriesCalls += 1;
+      return Promise.resolve(history(current));
+    },
+    switchSession: () => Promise.resolve({ cancelled: false }),
+    setSessionName: (value) => {
+      setNames.push(value);
+      name = value;
+      return Promise.resolve();
+    },
+    listCommands: () => Promise.resolve([]),
+    submitPrompt: () => new Promise((resolve) => acceptances.push(resolve)),
+    stop: () => Promise.resolve(),
+    newSession: () => Promise.resolve({ cancelled: false }),
+    listModels: () => Promise.resolve([]),
+    setModel: (model) => Promise.resolve(model),
+    answerDialog: () => undefined,
+    dispose: () => {
+      disposed += 1;
+      return Promise.resolve();
+    },
+  };
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/workspace" },
+    initialTarget: { kind: "file", path: a.path },
+    openPort: () => ({
+      open(onEvent) {
+        emit = onEvent;
+        return connection;
+      },
+    }),
+    remember: () => {},
+  });
+  return {
+    session,
+    a,
+    b,
+    setCurrent: (session: CommandSession, newName?: string) => {
+      current = session;
+      name = newName;
+    },
+    setName: (newName: string | undefined) => {
+      name = newName;
+    },
+    accept: (disposition: PromptDisposition) => acceptances.shift()?.(disposition),
+    emit: (event: AgentEvent) => emit(event),
+    setNames,
+    getEntriesCalls: () => getEntriesCalls,
+    disposed: () => disposed,
+  };
+}
+
+const commandPlans = fc.record({
+  disposition: fc.constantFrom("handled" as const, "started" as const, "queued" as const),
+  switchSession: fc.boolean(),
+  nameChange: fc.boolean(),
+  cancelRename: fc.boolean(),
+  blankName: fc.boolean(),
+  disconnect: fc.boolean(),
+});
+
+test("SESSION-P01 命令后只按 handled 刷新，改名区分取消和空白", async () => {
+  const seed = process.env.FC_SEED;
+  const path = process.env.FC_PATH;
+  await fc.assert(
+    fc.asyncProperty(
+      commandPlans,
+      async ({ disposition, switchSession, nameChange, cancelRename, blankName, disconnect }) => {
+        const fixture = createCommandFixture();
+        const { session } = fixture;
+        try {
+          await session.connect();
+          const entriesBefore = fixture.getEntriesCalls();
+          if (switchSession) fixture.setCurrent(fixture.b);
+          if (nameChange) fixture.setName("命令改名");
+          const command = session.submitPrompt("/command");
+          if (disconnect) session.dispose();
+          fixture.accept(disposition);
+          await command;
+
+          const snapshot = await snapshotSession(session);
+          if (disconnect) {
+            expect(snapshot).toMatchObject({ id: fixture.a.id });
+            expect(fixture.getEntriesCalls()).toBe(entriesBefore);
+            return;
+          }
+
+          if (disposition === "handled") {
+            if (switchSession) {
+              expect(snapshot).toMatchObject({ id: fixture.b.id, entries: ["B"] });
+              expect(fixture.getEntriesCalls()).toBe(entriesBefore + 1);
+            } else {
+              expect(snapshot).toMatchObject({
+                id: fixture.a.id,
+                ...(nameChange ? { name: "命令改名" } : {}),
+              });
+              expect(fixture.getEntriesCalls()).toBe(entriesBefore);
+            }
+          } else {
+            expect(snapshot).toMatchObject({ id: fixture.a.id });
+            expect(fixture.getEntriesCalls()).toBe(entriesBefore);
+            fixture.emit({ type: "agent_settled", aborted: false });
+          }
+
+          const nameBefore = snapshot?.name;
+          const callsBefore = fixture.setNames.length;
+          await session.renameSession(async () => {
+            if (cancelRename) return undefined;
+            if (blankName) return "   ";
+            return "新名字";
+          });
+          const renamed = await snapshotSession(session);
+          if (cancelRename || blankName) {
+            expect(fixture.setNames).toHaveLength(callsBefore);
+            expect(renamed?.name).toBe(nameBefore);
+          } else {
+            expect(fixture.setNames.at(-1)).toBe("新名字");
+            expect(renamed?.name).toBe("新名字");
+          }
+        } finally {
+          session.dispose();
+        }
+      },
+    ),
+    {
+      numRuns: 300,
+      seed: seed === undefined ? undefined : Number(seed),
+      path,
+      endOnFailure: path !== undefined,
+    },
+  );
+});
+
 async function snapshotSession(session: ChatSession) {
   const messages: SessionUpdate[] = [];
   const unsubscribe = session.subscribe((message) => messages.push(message));
@@ -757,6 +921,7 @@ async function snapshotSession(session: ChatSession) {
     ? {
         phase: snapshot.status.phase,
         id: snapshot.status.session?.id,
+        name: snapshot.status.session?.name,
         entries: snapshot.entries.flatMap((entry) =>
           entry.kind === "user" || entry.kind === "assistant" ? [entry.text] : [],
         ),

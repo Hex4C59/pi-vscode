@@ -79,7 +79,7 @@ button.session {
   align-items: flex-start;
   gap: 1px;
   min-width: 0;
-  max-width: calc(100% - 100px);
+  max-width: calc(100% - 140px);
   padding: 3px 6px;
   background: transparent;
   color: var(--vscode-foreground);
@@ -87,8 +87,11 @@ button.session {
 button.session:hover:not(:disabled) {
   background: var(--vscode-toolbar-hoverBackground);
 }
-#new-session {
+#rename-session {
   order: 1;
+}
+#new-session {
+  order: 2;
 }
 #session-name,
 .session-id {

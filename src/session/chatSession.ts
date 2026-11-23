@@ -123,6 +123,8 @@ export class ChatSession {
       if (this.connection !== connection) return;
       this.emit({ type: "prompt_result", accepted: true });
       if (disposition === "handled" && !this.activeRun && !this.isStopping()) {
+        await this.refreshAfterHandled(connection);
+        if (this.connection !== connection) return;
         this.setPhase("idle");
       }
     } catch (error) {
@@ -180,6 +182,22 @@ export class ChatSession {
   async switchTo(sessionPath: string, sessionId?: string) {
     await this.whileIdle(async (connection) => {
       await this.switchWith(connection, sessionPath, sessionId);
+    });
+  }
+
+  /** 让用户输入并提交当前会话名称；取消或空白不发 RPC。 */
+  async renameSession(ask: (current: string | undefined) => Promise<string | undefined>) {
+    await this.whileIdle(async (connection) => {
+      const name = await ask(this.status.session?.name);
+      if (name === undefined || this.connection !== connection) return;
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      await connection.setSessionName(trimmed);
+      if (this.connection !== connection) return;
+      const state = await connection.getState();
+      if (this.connection !== connection) return;
+      this.applyState(state);
+      this.publishStatus();
     });
   }
 
@@ -258,6 +276,24 @@ export class ChatSession {
       if (this.connection === connection) this.setPhase(this.activeRun ? "running" : "idle");
     } catch (error) {
       this.commandFailed(connection, error);
+    }
+  }
+
+  /** 命令结算后同步扩展命令可能改过的会话身份和历史。 */
+  private async refreshAfterHandled(connection: AgentConnection) {
+    const state = await connection.getState();
+    if (this.connection !== connection) return;
+    if (state.sessionId !== this.status.session?.id) {
+      const history = await connection.getEntries();
+      if (this.connection !== connection) return;
+      this.applyState(state);
+      this.transcript.replace(history);
+      this.publishSnapshot();
+      return;
+    }
+    if (state.sessionName !== this.status.session?.name) {
+      this.applyState(state);
+      this.publishStatus();
     }
   }
 

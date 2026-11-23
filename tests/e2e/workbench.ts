@@ -191,12 +191,18 @@ export function workbench(cdp: Cdp, page: string) {
     );
     await mouse(input.x, input.y);
     await key("a", "KeyA", 65, modifier);
-    await cdp.command("Input.insertText", { text }, page);
+    if (text) await cdp.command("Input.insertText", { text }, page);
+    else await key("Backspace", "Backspace", 8);
   }
 
   /** 提交当前输入框。 */
   async function submitInputBox() {
     await key("Enter", "Enter", 13);
+  }
+
+  /** 取消当前输入框。 */
+  async function cancelInputBox() {
+    await key("Escape", "Escape", 27);
   }
 
   /** 等待侧栏显示指定模型且控件可操作。 */
@@ -360,6 +366,7 @@ export function workbench(cdp: Cdp, page: string) {
     openSessionPicker,
     typeInInputBox,
     submitInputBox,
+    cancelInputBox,
     reloadWindow,
     async openSidebar() {
       await showSidebar();
