@@ -67,6 +67,7 @@ export interface SidebarSettingsCandidates {
 }
 
 export const maxReferences = 4;
+export const maxImageBytes = 5 * 1024 * 1024;
 
 export interface SidebarFileReference {
   kind: "file";
@@ -114,6 +115,9 @@ export type HostToWebview =
   | { type: "reference_scope"; scopeId: string }
   | { type: "selection_added"; scopeId: string; reference: SidebarSelectionReference }
   | { type: "image_added"; scopeId: string; reference: SidebarImageReference }
+  | ({ type: "paste_image_result"; requestId: string; scopeId: string } & (
+      { ok: true; reference: SidebarImageReference } | { ok: false; error: string }
+    ))
   | ({ type: "file_search_result"; requestId: string; scopeId: string } & (
       { items: SidebarFileReference[]; error?: never } | { error: string; items?: never }
     ))
@@ -139,6 +143,13 @@ export type WebviewToHost =
         | "open_pi_terminal";
     }
   | { type: "prompt"; requestId: string; text: string; referenceIds: string[] }
+  | {
+      type: "paste_image";
+      requestId: string;
+      scopeId: string;
+      bytes: ArrayBuffer;
+      retainedImageId?: string;
+    }
   | { type: "search_files"; requestId: string; scopeId: string; query: string }
   | { type: "search_commands"; requestId: string; sessionId: string; query: string }
   | { type: "open_reference"; id: string }

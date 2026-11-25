@@ -1,9 +1,10 @@
-// 附件：校验工作区引用和本地图片，为提交准备正文和图片字节。
+// 附件：校验工作区引用、图片文件和剪贴板截图，为提交准备正文和图片。
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, sep } from "node:path";
 import {
+  maxImageBytes,
   maxReferences,
   referenceLabel,
   type SidebarFileReference,
@@ -16,7 +17,7 @@ import type { SelectionLocation, SelectionSnapshot } from "./selection";
 
 const candidateLimit = 20;
 const referenceSizeLimit = 32 * 1024;
-const imageSizeLimit = 5 * 1024 * 1024;
+const imageSizeError = "图片超过 5 MiB";
 const pngHeader = Buffer.from("89504e470d0a1a0a", "hex");
 
 type ReferenceOptions = {
@@ -25,7 +26,8 @@ type ReferenceOptions = {
   owns(path: string): boolean;
 };
 
-type StoredImage = SidebarImageReference & { file: string };
+type PastedImage = SidebarImageReference & { content: AgentImage };
+type StoredImage = (SidebarImageReference & { file: string }) | PastedImage;
 
 type StoredReference =
   | { kind: "file"; file: string; path: string }
@@ -37,6 +39,7 @@ export interface Attachments {
   search(query: string, signal: AbortSignal): Promise<SidebarFileReference[]>;
   addSelection(snapshot: SelectionSnapshot): Promise<SidebarSelectionReference>;
   addImage(file: string): Promise<SidebarImageReference>;
+  addPastedImage(bytes: ArrayBuffer, retainedImageId?: string): SidebarImageReference;
   locateSelection(id: string): Promise<SelectionLocation>;
   preparePrompt(text: string, referenceIds: string[]): Promise<PreparedPrompt>;
 }
@@ -91,14 +94,19 @@ async function readText(path: string) {
   return text;
 }
 
-async function readImage({ file, name }: StoredImage): Promise<AgentImage> {
+function imageContent(bytes: Buffer): AgentImage {
+  let mimeType: AgentImage["mimeType"];
+  if (bytes.subarray(0, pngHeader.length).equals(pngHeader)) mimeType = "image/png";
+  else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) mimeType = "image/jpeg";
+  else throw new Error("请使用 PNG 或 JPEG 图片");
+  return { type: "image", mimeType, data: bytes.toString("base64") };
+}
+
+async function readImage(image: StoredImage): Promise<AgentImage> {
+  if ("content" in image) return image.content;
+  const { file, name } = image;
   try {
-    const bytes = await readBytes(file, imageSizeLimit, "图片超过 5 MiB");
-    let mimeType: AgentImage["mimeType"];
-    if (bytes.subarray(0, pngHeader.length).equals(pngHeader)) mimeType = "image/png";
-    else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) mimeType = "image/jpeg";
-    else throw new Error("请选择 PNG 或 JPEG 图片");
-    return { type: "image", mimeType, data: bytes.toString("base64") };
+    return imageContent(await readBytes(file, maxImageBytes, imageSizeError));
   } catch (error) {
     throw readError(name, error as NodeJS.ErrnoException);
   }
@@ -120,6 +128,7 @@ function readError(path: string, error: NodeJS.ErrnoException) {
 export function createAttachments({ root, findFiles, owns }: ReferenceOptions): Attachments {
   const byPath = new Map<string, SidebarFileReference>();
   const byId = new Map<string, StoredReference>();
+  const pastedImages = new Map<string, PastedImage>();
   const rootOnDisk = () =>
     realpath(root).catch(() => {
       throw new Error("Pi 工作区文件夹不可用。");
@@ -208,6 +217,21 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
       }
       return reference;
     },
+    /** 页面还可能用原截图，保留它和本次签发的截图供重开侧栏使用。 */
+    addPastedImage(bytes, retainedImageId) {
+      if (bytes.byteLength > maxImageBytes) throw new Error(`${imageSizeError}。`);
+      const content = imageContent(Buffer.from(bytes));
+      const reference: SidebarImageReference = {
+        kind: "image",
+        id: randomUUID(),
+        name: "剪贴板截图",
+      };
+      for (const id of pastedImages.keys()) {
+        if (id !== retainedImageId) pastedImages.delete(id);
+      }
+      pastedImages.set(reference.id, { ...reference, content });
+      return reference;
+    },
     /** 仅允许打开已签发且仍属于当前工作区的选区位置。 */
     async locateSelection(id) {
       const reference = byId.get(id);
@@ -225,7 +249,7 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
       if (!text.trim()) throw new Error("请先输入问题。");
       if (text.startsWith("/")) throw new Error("请先移除引用，再运行 Pi 命令。");
       const references = [...new Set(referenceIds)].map((id) => {
-        const reference = byId.get(id);
+        const reference = byId.get(id) ?? pastedImages.get(id);
         if (!reference) throw new Error("引用已失效，请重新选择。");
         return reference;
       });

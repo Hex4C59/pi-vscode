@@ -128,6 +128,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "rename_session":
           case "attach_selection":
           case "attach_image":
+          case "paste_image":
           case "open_reference":
           case "open_pi_terminal":
           case "open_write_preview":
@@ -245,6 +246,22 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         if (!file || !alive) return;
         const reference = await attachments.addImage(file);
         send({ type: "image_added", scopeId, reference });
+      };
+
+      const pasteImage = (message: Extract<WebviewToHost, { type: "paste_image" }>) => {
+        const { requestId, bytes, retainedImageId } = message;
+        if (!attachments || message.scopeId !== scopeId || !isRequestId(requestId)) return;
+        const reply = { type: "paste_image_result", requestId, scopeId } as const;
+        if (!(bytes instanceof ArrayBuffer)) {
+          send({ ...reply, ok: false, error: "无法读取剪贴板截图，请重新粘贴。" });
+          return;
+        }
+        try {
+          const reference = attachments.addPastedImage(bytes, retainedImageId);
+          send({ ...reply, ok: true, reference });
+        } catch (error) {
+          send({ ...reply, ok: false, error: (error as Error).message });
+        }
       };
 
       const openReference = (id: string) => {
@@ -411,6 +428,9 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             return;
           case "attach_image":
             void attachImage().catch(showError);
+            return;
+          case "paste_image":
+            pasteImage(message);
             return;
           case "open_reference":
             openReference(message.id);

@@ -1,6 +1,6 @@
 // 侧栏应用：组合会话、记录、设置和输入区，并把用户动作发给宿主。
 import { useEffect, useReducer, useRef, useState } from "react";
-import type { SidebarModel, WebviewToHost } from "../contracts/sidebar";
+import { maxImageBytes, type SidebarModel, type WebviewToHost } from "../contracts/sidebar";
 import type { CommandQuery } from "./commandQuery";
 import { Composer } from "./composer";
 import { DialogView } from "./dialogView";
@@ -25,7 +25,8 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   const [showSettings, setShowSettings] = useState(false);
   const [pendingSetting, setPendingSetting] = useState<string | undefined>();
   const nextId = useRef(0);
-  const { draft, referenceScope, references, fileSearch, commandSearch } = state;
+  const { draft, referenceScope, references, fileSearch, commandSearch, pendingPastedImage } =
+    state;
 
   useEffect(() => createSidebarChannel(api, dispatch), [api]);
 
@@ -57,6 +58,37 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
       text: draft,
       referenceIds: references.map(({ id }) => id),
     });
+  };
+
+  const pasteImages = (images: File[]) => {
+    if (pendingPastedImage) return;
+    const report = (error: string) => dispatch({ type: "paste_image_error", error });
+    if (!referenceScope) return report("请先打开 Pi 使用的工作区文件夹。");
+    if (images.length !== 1) return report("一次只能粘贴一张图片。");
+    const image = images[0]!;
+    if (image.size > maxImageBytes) return report("图片超过 5 MiB，请缩小截图后重试。");
+
+    const id = requestId();
+    const retainedImageId = references.find(({ kind }) => kind === "image")?.id;
+    dispatch({ type: "paste_image_start", requestId: id, scopeId: referenceScope });
+    void image.arrayBuffer().then(
+      (bytes) =>
+        send({
+          type: "paste_image",
+          requestId: id,
+          scopeId: referenceScope,
+          bytes,
+          retainedImageId,
+        }),
+      () =>
+        dispatch({
+          type: "paste_image_result",
+          requestId: id,
+          scopeId: referenceScope,
+          ok: false,
+          error: "无法读取剪贴板截图，请重新粘贴。",
+        }),
+    );
   };
 
   const searchFiles = (query: FileReferenceQuery) => {
@@ -132,7 +164,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           id="attach-image"
           className="quiet"
           type="button"
-          disabled={!state.status.workspace}
+          disabled={!state.status.workspace || Boolean(pendingPastedImage)}
           onClick={() => send({ type: "attach_image" })}
         >
           ＋ 图片
@@ -204,14 +236,16 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           />
           <Composer
             draft={draft}
-            canSend={state.status.actions.canPrompt && !state.pendingPrompt}
+            canSend={state.status.actions.canPrompt && !state.pendingPrompt && !pendingPastedImage}
             canStop={state.status.actions.canStop}
+            isPastingImage={Boolean(pendingPastedImage)}
             references={references}
             fileSearch={fileSearch}
             commandSearch={commandSearch}
             commandPrefilled={state.commandPrefilled}
             promptError={state.promptError}
             onDraftChange={(text) => dispatch({ type: "edit", text })}
+            onPasteImages={pasteImages}
             onFileQuery={searchFiles}
             onCommandQuery={searchCommands}
             onCloseCandidates={closeCandidates}

@@ -49,6 +49,8 @@ export type SidebarAction =
   | { type: "choose_file"; requestId: string; id: string }
   | { type: "choose_command"; requestId: string; name: string }
   | { type: "remove_reference"; id: string }
+  | { type: "paste_image_start"; requestId: string; scopeId: string }
+  | { type: "paste_image_error"; error: string }
   | { type: "settings"; requestId: string };
 
 /** 侧栏的一份页面状态；所有字段都是不可变值。 */
@@ -65,6 +67,7 @@ export interface SidebarState {
   fileSearch?: FileSearch;
   commandSearch?: CommandSearch;
   pendingPrompt?: { requestId: string; draftVersion: number };
+  pendingPastedImage?: { requestId: string; scopeId: string };
   promptError?: string;
   settingsRequest?: { requestId: string; sessionId: string };
   candidates?: SidebarSettingsCandidates;
@@ -115,6 +118,19 @@ function editDraft(
     commandSearch: undefined,
     promptError: undefined,
   };
+}
+
+function addReference(state: SidebarState, reference: SidebarReference) {
+  if (state.references.some(({ id }) => id === reference.id)) return state;
+  const previous =
+    reference.kind === "image" ? state.references.findIndex(({ kind }) => kind === "image") : -1;
+  if (previous === -1 && state.references.length >= maxReferences) {
+    return { ...state, promptError: referenceLimitError };
+  }
+  const references = state.references.slice();
+  if (previous === -1) references.push(reference);
+  else references[previous] = reference;
+  return editDraft(state, state.draft, references);
 }
 
 function activeCommandSearch(state: SidebarState, status: SidebarStatus) {
@@ -173,24 +189,32 @@ export function sidebarReducer(
       return { ...editDraft(state, message.text), commandPrefilled: true };
     case "reference_scope":
       if (message.scopeId === state.referenceScope) return state;
-      return { ...editDraft(state, state.draft, []), referenceScope: message.scopeId };
+      return {
+        ...editDraft(state, state.draft, []),
+        referenceScope: message.scopeId,
+        pendingPastedImage: undefined,
+      };
     case "selection_added":
-    case "image_added": {
-      const { scopeId, reference } = message;
-      if (!scopeId || scopeId !== state.referenceScope) return state;
-      if (state.references.some(({ id }) => id === reference.id)) return state;
-      const previous =
-        reference.kind === "image"
-          ? state.references.findIndex(({ kind }) => kind === "image")
-          : -1;
-      if (previous === -1 && state.references.length >= maxReferences) {
-        return { ...state, promptError: referenceLimitError };
-      }
-      const references = state.references.slice();
-      if (previous === -1) references.push(reference);
-      else references[previous] = reference;
-      return editDraft(state, state.draft, references);
+    case "image_added":
+      if (!message.scopeId || message.scopeId !== state.referenceScope) return state;
+      return addReference(state, message.reference);
+    case "paste_image_start": {
+      const { requestId, scopeId } = message;
+      if (!scopeId || scopeId !== state.referenceScope || state.pendingPastedImage) return state;
+      // 等待截图时，先前提问的回执不能再清空这份草稿。
+      return { ...editDraft(state, state.draft), pendingPastedImage: { requestId, scopeId } };
     }
+    case "paste_image_result": {
+      const pending = state.pendingPastedImage;
+      if (pending?.scopeId !== message.scopeId || pending.requestId !== message.requestId)
+        return state;
+      const settled = { ...state, pendingPastedImage: undefined };
+      return message.ok
+        ? addReference(settled, message.reference)
+        : { ...settled, promptError: message.error };
+    }
+    case "paste_image_error":
+      return { ...state, promptError: message.error };
     case "file_search": {
       const { scopeId, requestId, query } = message;
       if (!scopeId || scopeId !== state.referenceScope) return state;
@@ -318,6 +342,7 @@ export function sidebarReducer(
     case "edit":
       return { ...editDraft(state, message.text), commandPrefilled: false };
     case "submit":
+      if (state.pendingPastedImage) return state;
       return {
         ...state,
         fileSearch: undefined,

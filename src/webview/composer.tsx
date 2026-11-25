@@ -1,4 +1,4 @@
-// 输入区：共用命令与文件候选的键盘操作，保留组词和提问行为。
+// 输入区：处理候选、提问和截图粘贴，保留浏览器的文本编辑操作。
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { referenceLabel, type SidebarCommand, type SidebarReference } from "../contracts/sidebar";
 import {
@@ -30,12 +30,14 @@ type ComposerProps = {
   draft: string;
   canSend: boolean;
   canStop: boolean;
+  isPastingImage: boolean;
   references: SidebarReference[];
   fileSearch?: FileSearch;
   commandSearch?: CommandSearch;
   commandPrefilled: boolean;
   promptError?: string;
   onDraftChange(draft: string): void;
+  onPasteImages(images: File[]): void;
   onFileQuery(query: FileReferenceQuery): void;
   onCommandQuery(query: CommandQuery): void;
   onCloseCandidates(): void;
@@ -61,12 +63,14 @@ export function Composer({
   draft,
   canSend,
   canStop,
+  isPastingImage,
   references,
   fileSearch,
   commandSearch,
   commandPrefilled,
   promptError,
   onDraftChange,
+  onPasteImages,
   onFileQuery,
   onCommandQuery,
   onCloseCandidates,
@@ -251,6 +255,14 @@ export function Composer({
           aria-activedescendant={activeId}
           placeholder="描述任务，输入 @ 引用文件，输入 / 查找命令…"
           value={draft}
+          onPaste={(event) => {
+            const images = Array.from(event.clipboardData.files).filter(({ type }) =>
+              type.startsWith("image/"),
+            );
+            if (!images.length) return;
+            event.preventDefault();
+            onPasteImages(images);
+          }}
           onChange={(event) => {
             onDraftChange(event.currentTarget.value);
             updateQuery(event.currentTarget, true);
@@ -306,6 +318,7 @@ export function Composer({
           }}
         />
       </div>
+      {isPastingImage ? <div role="status">正在添加截图…</div> : null}
       {promptError ? (
         <div id="prompt-error" className="prompt-error" role="alert">
           {promptError}

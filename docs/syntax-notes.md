@@ -328,3 +328,11 @@ function deferred<T>() {
 **什么行为。** 扩展从已保存的文件读取字节，按文件头填入 `image/png` 或 `image/jpeg`。Pi 的 `get_state.model.input` 声明当前模型支持的输入类型。支持 `image` 时，`prompt.images` 可随正文携带 MIME 和 Base64 内容。
 
 **对应代码。** `src/host/vscode/attachments.ts` 读取和编码图片，`src/session/chatSession.ts` 检查模型能力，`src/host/pi/piAgent.ts` 收发 RPC。
+
+## 剪贴板事件与 ArrayBuffer
+
+**是什么。** 用户在输入框粘贴时，浏览器通过 `ClipboardEvent.clipboardData` 提供本次粘贴的数据。`File.arrayBuffer()` 返回图片的字节。
+
+**什么行为。** 找到图片文件时，取消这次默认的文本插入并读取图片。只有文本时由浏览器处理。Webview 将 `ArrayBuffer` 传给宿主，宿主验证容量和文件头后保存快照。页面只持久化标签和标识。
+
+**对应代码。** `src/webview/composer.tsx` 接收粘贴事件，`src/webview/chatApp.tsx` 读取并发送图片，`src/host/vscode/chatBridge.ts` 和 `src/host/vscode/attachments.ts` 签发图片引用。

@@ -29,6 +29,7 @@ export type SessionView = {
 
 /** 侧栏发出的提问结果，用来确认下一条提问已被接受。 */
 export type PromptResult = { accepted: boolean };
+type ClipboardPaste = { trusted: boolean; text: string; image?: string };
 
 export function workbench(cdp: Cdp, page: string) {
   let pane: { sessionId: string } | undefined;
@@ -396,6 +397,48 @@ export function workbench(cdp: Cdp, page: string) {
     return view<PromptResult | undefined>(`d.defaultView.piPromptResults?.at(-1)`);
   }
 
+  /** 用工作台的剪贴板写入测试夹具，再按粘贴键并记录浏览器实际交付的数据。 */
+  async function pasteClipboard(value: string | Buffer) {
+    const origin = await main<string>("location.origin");
+    await cdp.command("Browser.grantPermissions", {
+      origin,
+      permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"],
+    });
+    const write =
+      typeof value === "string"
+        ? `navigator.clipboard.writeText(${JSON.stringify(value)})`
+        : `navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([
+        Uint8Array.from(atob(${JSON.stringify(value.toString("base64"))}), c => c.charCodeAt(0))
+      ], { type: 'image/png' }) })])`;
+    const { exceptionDetails } = await cdp.command<{
+      exceptionDetails?: { exception?: { description: string }; text: string };
+    }>("Runtime.evaluate", { expression: write, awaitPromise: true, userGesture: true }, page);
+    if (exceptionDetails)
+      throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    if (!(await view("d.activeElement?.id === 'prompt'"))) await locateClick("#prompt");
+    await view(`(() => {
+      const frame = d.defaultView;
+      frame.piClipboardPaste = undefined;
+      d.querySelector('#prompt').addEventListener('paste', event => {
+        const { clipboardData, isTrusted: trusted } = event;
+        const text = clipboardData.getData('text/plain');
+        const file = clipboardData.files[0];
+        if (!file) {
+          frame.piClipboardPaste = { trusted, text };
+          return;
+        }
+        const reader = new frame.FileReader();
+        reader.onload = () => { frame.piClipboardPaste = { trusted, text, image: reader.result }; };
+        reader.readAsDataURL(file);
+      }, { once: true });
+      return true;
+    })()`);
+    await key("v", "KeyV", 86, modifier, paneSession());
+    return until("输入框收到真实粘贴事件", () =>
+      view<ClipboardPaste>("d.defaultView.piClipboardPaste"),
+    );
+  }
+
   const editorSelection = () =>
     main<{ name: string; position: string }>(`({
       name: document.querySelector('.part.editor .tab.active .label-name')?.textContent.trim() ?? '',
@@ -426,6 +469,7 @@ export function workbench(cdp: Cdp, page: string) {
     recordNotifications,
     watchPromptResults,
     lastPromptResult,
+    pasteClipboard,
     session,
     openSessionPicker,
     typeInInputBox,

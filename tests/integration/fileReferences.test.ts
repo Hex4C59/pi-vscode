@@ -153,6 +153,7 @@ function createFixture(attachments: FileOperations) {
       ...attachments,
       addSelection: vi.fn(),
       addImage: vi.fn(),
+      addPastedImage: vi.fn(),
       locateSelection: vi.fn(),
     },
     pickImage: async () => undefined,

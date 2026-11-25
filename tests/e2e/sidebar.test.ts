@@ -321,7 +321,12 @@ scenario(
         expect(await ui.view<boolean>(`!d.querySelector('#interaction')?.checkVisibility()`)).toBe(
           true,
         );
-        expect(await ui.view<string>(`d.querySelector('#prompt')?.value`)).toBe("");
+        await until(
+          "成功回执清空草稿",
+          async () =>
+            (await ui.lastPromptResult())?.accepted === true &&
+            (await ui.view<string>(`d.querySelector('#prompt')?.value`)) === "",
+        );
         artifacts.push(await desktop.screenshot(directory, `dialog-${method}.png`));
       });
     }
