@@ -19,7 +19,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["src/**/*.ts"],
+    files: ["src/**/*.{ts,tsx}"],
     languageOptions: {
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
     },
@@ -28,8 +28,8 @@ export default defineConfig(
     },
   },
   {
-    // 两端都要完整处理自己定义的消息，Pi 的外部事件按侧栏需要消费。
-    files: ["src/chatView.ts", "src/webview.ts"],
+    // 宿主与 React 页面各自完整处理自己定义的消息分支。
+    files: ["src/host/vscode/chatBridge.ts", "src/webview/chatApp.tsx"],
     rules: { "@typescript-eslint/switch-exhaustiveness-check": "error" },
   },
 );

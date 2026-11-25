@@ -12,12 +12,15 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 
 ## 代码地图
 
-宿主的依赖方向是 `extension.ts` → `chatView.ts` → `session/chatSession.ts` → `session/agentPort.ts`。`session/chatSession.ts` 用 `session/transcript.ts` 生成记录，用 `session/sessionHistory.ts` 查询会话目录（由 `host/pi/piSessionHistory.ts` 实现）；`host/pi/piAgent.ts` 实现端口，内部用 `host/pi/piRpc.ts` 收发 RPC；`host/pi/piLauncher.ts` 给 RPC 和原生终端同一份 Node、CLI 与环境。构建分别打包宿主和 Webview。 [扩展清单](package.json) · [构建配置](scripts/esbuild.mjs)
+宿主的依赖方向是 `extension.ts` → `host/vscode/chatView.ts` → `host/vscode/chatBridge.ts` → `session/chatSession.ts` → `session/agentPort.ts`。`session/chatSession.ts` 用 `session/transcript.ts` 生成记录，用 `session/sessionHistory.ts` 查询会话目录（由 `host/pi/piSessionHistory.ts` 实现）；`host/pi/piAgent.ts` 实现端口，内部用 `host/pi/piRpc.ts` 收发 RPC；`host/pi/piLauncher.ts` 给 RPC 和原生终端同一份 Node、CLI 与环境。构建分别打包宿主和 Webview。 [扩展清单](package.json) · [构建配置](scripts/esbuild.mjs)
 
 | 入口 | 职责 |
 | --- | --- |
 | [src/extension.ts](src/extension.ts) | 选择第一个工作区文件夹，从 `workspaceState` 读会话目标，组装启动器、会话、历史查询和终端回调。 |
-| [src/chatView.ts](src/chatView.ts) | 加载 Webview，把页面消息转给会话，接入编辑器选区、模型、命令和会话入口。 |
+| [src/host/vscode/chatView.ts](src/host/vscode/chatView.ts) | 注册 Webview 视图，给每个页面建立宿主绑定，并在释放时清理。 |
+| [src/host/vscode/chatBridge.ts](src/host/vscode/chatBridge.ts) | 校验页面动作，接会话与工作台入口；绑定先发快照、只订阅一次，私有回执只回发起页面。 |
+| [src/host/vscode/chatHtml.ts](src/host/vscode/chatHtml.ts) | 输出带 CSP 的 React 挂载点、样式和脚本地址。 |
+| [src/host/vscode/selection.ts](src/host/vscode/selection.ts) | 按 Pi 工作区根目录读取编辑器选区，生成带行号的草稿片段。 |
 | [src/session/chatSession.ts](src/session/chatSession.ts) | 持有连接与持久会话目标，管轮次、待答提示、命令和错误条目，向页面发快照与增量。 |
 | [src/session/transcript.ts](src/session/transcript.ts) | 从 Pi 的条目沿活跃分支生成侧栏记录，配对工具调用并按 12,000 字符截断。 |
 | [src/session/sessionHistory.ts](src/session/sessionHistory.ts) | 声明会话目标与目录查询接口，不依赖 Pi SDK。 |
@@ -27,14 +30,18 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | [src/host/pi/piRpc.ts](src/host/pi/piRpc.ts) | 管理 Pi 子进程，按 LF 分帧、按请求 ID 和命令名匹配响应，单独回应扩展弹窗。 |
 | [src/host/pi/piLauncher.ts](src/host/pi/piLauncher.ts) | 按随包清单定位 CLI，从宿主 PATH 解析 Node，按会话目标产出 `--continue`、`--session` 或 `--session-id`。 |
 | [src/host/vscode/piTerminal.ts](src/host/vscode/piTerminal.ts) | 用终端启动参数打开原生 Pi 终端，并登记释放。 |
-| [src/protocol.ts](src/protocol.ts) | 定义宿主与 Webview 共用的消息类型。 |
-| [src/webview.ts](src/webview.ts) | 处理侧栏输入，渲染 Markdown 回复、工具卡片和待答提示。 [侧栏样式](media/chat.css) |
+| [src/contracts/sidebar.ts](src/contracts/sidebar.ts) | 定义宿主与 Webview 共用的消息类型，含带 `requestId` 的提问和设置回执。 |
+| [src/webview/main.tsx](src/webview/main.tsx)、[chatApp.tsx](src/webview/chatApp.tsx) | 取一次 Webview API，用 `createRoot` 挂载，组合会话、记录、设置和输入区。 |
+| [src/webview/sidebarState.ts](src/webview/sidebarState.ts)、[useSidebar.ts](src/webview/useSidebar.ts) | 按 ID 合并记录、推进草稿版本、按请求匹配回执；先装监听再发 ready。 |
+| [src/webview/composer.tsx](src/webview/composer.tsx)、[transcriptView.tsx](src/webview/transcriptView.tsx)、[dialogView.tsx](src/webview/dialogView.tsx) | 输入与输入法规则、净化后的 Markdown 记录、工具卡片与待答提示。 [侧栏样式](media/chat.css) |
+| [src/webview/sessionPicker.tsx](src/webview/sessionPicker.tsx)、[settingsView.tsx](src/webview/settingsView.tsx) | 顶部会话控件与设置页；操作用性来自会话状态。 |
 
 ## 状态归属
 
 - **Pi 子进程**持有模型上下文。侧栏按 Pi 的设置保存会话，启动时用 `--continue`、`--session` 或 `--session-id` 接续目标；项目扩展由 Pi 按项目信任决定是否加载，命令列表和待答提示都从 RPC 取。
 - **扩展宿主**在 `ChatSession` 中维护侧栏记录、会话身份与标题、轮次、待答对话框和命令选择结果；当前会话目标存在 `workspaceState`。重开侧栏时，页面从宿主快照恢复记录和状态。
-- **Webview**通过 VS Code 的 `setState()` 保存草稿，页面重建时用 `getState()` 读取。
+- **Webview** 用 `setState()` 保存草稿，页面重建时用 `getState()` 读取；记录、草稿版本和设置候选由 `sidebarState.ts` 的 reducer 持有。
+- **设置**的确认值来自 `ChatSession` 的 `get_state`；候选从当前连接读取，成功回执带会话 ID，页面据此拒绝旧会话的迟到结果。
 
 ## 验证入口
 

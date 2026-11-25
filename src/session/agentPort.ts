@@ -9,6 +9,8 @@ export interface AgentModel {
 /** 会话握手和状态更新时可用的模型信息。 */
 export interface AgentState {
   model?: AgentModel;
+  /** Pi 当前生效的推理档位。 */
+  thinkingLevel?: string;
   /** Pi 确认的当前会话。 */
   sessionId: string;
   /** 会话文件；新建会话尚未写入时可能没有。 */
@@ -120,6 +122,12 @@ export interface AgentConnection {
 
   /** 选择模型并返回运行时确认的模型。 */
   setModel(model: AgentModel): Promise<AgentModel>;
+
+  /** 查询当前模型可用的推理档位。 */
+  listThinkingLevels(): Promise<string[]>;
+
+  /** 设置推理档位；Pi 会把值钳制到模型能力，确认值仍从 getState 读取。 */
+  setThinkingLevel(level: string): Promise<void>;
 
   /** 用原请求 ID 直接发送应答，null 表示取消。 */
   answerDialog(id: string, value: string | boolean | null): void;

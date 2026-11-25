@@ -1,0 +1,95 @@
+// 侧栏页面契约，描述宿主和 Webview 之间传递的普通数据。
+export type SidebarEntry =
+  | { id: number; kind: "user" | "assistant" | "notice" | "error"; text: string }
+  | {
+      id: number;
+      kind: "tool";
+      name: string;
+      input: string;
+      output: string;
+      status: "running" | "done" | "error" | "stopped";
+    };
+
+export type SidebarDialog = { id: string; title: string } & (
+  | { method: "select"; options: string[] }
+  | { method: "confirm"; message: string }
+  | { method: "input"; placeholder?: string }
+  | { method: "editor"; prefill?: string }
+);
+
+export interface SidebarStartupDiagnostic {
+  kind: "timeout" | "process_exit";
+  stderr: string;
+  uiMethods: string[];
+}
+
+export interface SidebarSession {
+  id: string;
+  name?: string;
+}
+
+export interface SidebarModel {
+  provider: string;
+  id: string;
+}
+
+export interface SidebarStatus {
+  phase: "offline" | "starting" | "idle" | "running" | "stopping" | "working";
+  workspace?: string;
+  session?: SidebarSession;
+  model?: SidebarModel;
+  thinkingLevel?: string;
+  message?: string;
+  dialog?: SidebarDialog;
+  startupDiagnostic?: SidebarStartupDiagnostic;
+  actions: {
+    canPrompt: boolean;
+    canStop: boolean;
+    canManageSessions: boolean;
+    canChangeSettings: boolean;
+    canOpenPiTerminal: boolean;
+  };
+}
+
+export interface SidebarSnapshot {
+  type: "snapshot";
+  entries: SidebarEntry[];
+  status: SidebarStatus;
+}
+
+/** 候选只适用于这里的会话和模型，生效值以 status 为准。 */
+export interface SidebarSettingsCandidates {
+  sessionId: string;
+  model?: SidebarModel;
+  models: SidebarModel[];
+  thinkingLevels: string[];
+}
+
+export type HostToWebview =
+  | SidebarSnapshot
+  | { type: "status"; status: SidebarStatus }
+  | { type: "entry"; entry: SidebarEntry }
+  | { type: "draft"; text: string; append?: boolean }
+  | { type: "prompt_result"; requestId: string; accepted: boolean }
+  | ({ type: "settings_result"; requestId: string; sessionId: string } & (
+      { ok: true; candidates: SidebarSettingsCandidates } | { ok: false; error: string }
+    ));
+
+export type WebviewToHost =
+  | {
+      type:
+        | "ready"
+        | "connect"
+        | "stop"
+        | "new_session"
+        | "pick_session"
+        | "rename_session"
+        | "pick_command"
+        | "attach_selection"
+        | "open_pi_terminal";
+    }
+  | { type: "prompt"; requestId: string; text: string }
+  | { type: "dialog"; id: string; value: string | boolean | null }
+  | { type: "read_settings"; requestId: string }
+  | { type: "set_model"; requestId: string; model: SidebarModel }
+  | { type: "set_thinking_level"; requestId: string; level: string };

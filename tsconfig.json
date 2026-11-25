@@ -3,6 +3,7 @@
     "module": "commonjs",
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
     "rootDir": "src",
     "noEmit": true,
     "strict": true,
@@ -10,5 +11,5 @@
     "skipLibCheck": true,
     "sourceMap": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

@@ -3,7 +3,8 @@ const { createInterface } = require("node:readline");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 const { basename } = require("node:path");
 
-const model = { provider: "test", id: "local" };
+let model = { provider: "test", id: "local" };
+let thinkingLevel = "off";
 const line = (value) => JSON.stringify(value) + "\n";
 const event = (type, fields = {}) => ({ type, ...fields });
 let held;
@@ -40,6 +41,7 @@ function emit(type, fields) {
 function getState() {
   return {
     model,
+    thinkingLevel,
     sessionId,
     ...(sessionFile ? { sessionFile } : {}),
     ...(sessionName ? { sessionName } : {}),
@@ -76,15 +78,67 @@ async function handle(command) {
     case "get_entries":
       reply(command, readJson("entries.json") ?? { entries: [], leafId: null });
       break;
-    case "switch_session":
+    case "get_available_models":
+      reply(command, {
+        models: [model, { provider: "test", id: "thinking", reasoning: true }],
+      });
+      break;
+    case "set_model":
+      if (command.provider !== "test" || !["local", "thinking"].includes(command.modelId)) {
+        process.stdout.write(
+          line({
+            id: command.id,
+            type: "response",
+            command: command.type,
+            success: false,
+            error: "Model is not available",
+          }),
+        );
+        break;
+      }
+      model = { provider: "test", id: command.modelId };
+      thinkingLevel = command.modelId === "thinking" ? "medium" : "off";
+      reply(command, model);
+      break;
+    case "get_available_thinking_levels":
+      reply(command, {
+        levels: model.id === "thinking" ? ["off", "minimal", "low", "medium", "high"] : ["off"],
+      });
+      break;
+    case "set_thinking_level":
+      if (model.id !== "thinking" && command.level !== "off") {
+        process.stdout.write(
+          line({
+            id: command.id,
+            type: "response",
+            command: command.type,
+            success: false,
+            error: "Thinking is not available for this model",
+          }),
+        );
+        break;
+      }
+      thinkingLevel =
+        model.id === "thinking"
+          ? ["off", "minimal", "low", "medium", "high"].includes(command.level)
+            ? command.level
+            : "high"
+          : "off";
+      reply(command);
+      break;
+    case "switch_session": {
       if (existsSync("cancel-switch")) {
         reply(command, { cancelled: true });
         break;
       }
       sessionFile = command.sessionPath;
       sessionId = readJson("switch-session.json")?.sessionId ?? basename(sessionFile, ".jsonl");
+      const settings = readJson("switch-session.json");
+      if (settings?.model) model = settings.model;
+      if (settings?.thinkingLevel) thinkingLevel = settings.thinkingLevel;
       reply(command, { cancelled: false });
       break;
+    }
     case "set_session_name":
       if (!String(command.name ?? "").trim()) {
         process.stdout.write(
@@ -121,6 +175,18 @@ async function handle(command) {
       break;
     }
     case "prompt":
+      if (command.message === "reject") {
+        process.stdout.write(
+          line({
+            id: command.id,
+            type: "response",
+            command: command.type,
+            success: false,
+            error: "fixture rejected prompt",
+          }),
+        );
+        break;
+      }
       if (command.message === "exit") {
         process.stderr.write("fixture exited", () => process.exit(7));
         return;

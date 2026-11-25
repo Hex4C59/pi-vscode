@@ -4,16 +4,16 @@ import fc from "fast-check";
 import { expect, test } from "vitest";
 import { ChatSession, type SessionStatus, type SessionUpdate } from "../../src/session/chatSession";
 import type {
-  AgentConnection,
   AgentEvent,
   AgentPort,
-  AgentState,
   AgentUiRequest,
   PromptDisposition,
 } from "../../src/session/agentPort";
+import type { SettingsConnection, SettingsState } from "../fixtures/settingsSession";
 
-const idleState: AgentState = {
+const idleState: SettingsState = {
   model: { provider: "fixture", id: "local" },
+  thinkingLevel: "off",
   sessionId: "fixture-session",
   sessionFile: "/fixture/session.jsonl",
 };
@@ -55,12 +55,12 @@ function deferred<T>() {
 function createPort() {
   const calls: Array<{ op: string; text?: string; id?: string; value?: string | boolean | null }> =
     [];
-  const state = deferred<AgentState>();
+  const state = deferred<SettingsState>();
   const acceptances: Deferred<PromptDisposition>[] = [];
   const stops: Deferred<void>[] = [];
   const exit = deferred<void>();
   let emit: (event: AgentEvent) => void = () => {};
-  const connection: AgentConnection = {
+  const connection: SettingsConnection = {
     getState() {
       calls.push({ op: "get_state" });
       return state.promise;
@@ -104,6 +104,14 @@ function createPort() {
     setModel(model) {
       calls.push({ op: "set_model" });
       return Promise.resolve(model);
+    },
+    listThinkingLevels() {
+      calls.push({ op: "list_thinking_levels" });
+      return Promise.resolve(["off"]);
+    },
+    setThinkingLevel() {
+      calls.push({ op: "set_thinking_level" });
+      return Promise.resolve();
     },
     answerDialog(id, value) {
       calls.push({ op: "answer_dialog", id, value });
@@ -159,9 +167,9 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
         agent.snapshot();
         expect(messages.at(-1), checkpoint).toMatchObject({ type: "snapshot", status: { phase } });
       };
-      const operations: Promise<void>[] = [];
+      const operations: Promise<unknown>[] = [];
       const expectAccepted = () =>
-        expect(messages.at(-1)).toEqual({ type: "prompt_result", accepted: true });
+        expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
       const send = (message: string) => {
         const operation = agent.submitPrompt(message);
         operations.push(operation);
@@ -189,7 +197,7 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
             "提问接受后",
             async () => {
               port.acceptPrompt();
-              await prompting;
+              await expect(prompting).resolves.toBe(true);
               expectAccepted();
             },
           ],
@@ -210,8 +218,8 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
           expectPhase("running", checkpoint);
           const again = send(`再次发送 ${index} ${text}`);
           expect(port.commands(), checkpoint).toEqual(initialCommands);
-          await again;
-          expect(messages.at(-1), checkpoint).toEqual({ type: "prompt_result", accepted: false });
+          await expect(again, checkpoint).resolves.toBe(false);
+          expectAccepted();
         }
 
         if (action !== "none") {
@@ -226,16 +234,15 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
             if (action === "exit") {
               port.emit({ type: "process_exit", message: "Pi 进程退出（0）。" });
               expectPhase("offline", "子进程关闭");
-              if (actionAt === 0) {
-                expect(messages.at(-2), "断开时释放草稿的发送锁").toEqual({
-                  type: "prompt_result",
-                  accepted: false,
-                });
-              }
             } else {
               agent.dispose();
             }
             port.end();
+            // 断开使仍在等待的接受请求结算；回执交给发起调用，不进订阅。
+            if (actionAt === 0) {
+              await expect(prompting).resolves.toBe(false);
+              expectAccepted();
+            }
             const count = messages.length;
             // 连接已释放后，先前发出的提问回执仍可能晚到。
             if (actionAt === 0 && action === "dispose") port.acceptPrompt();
@@ -248,7 +255,7 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
           }
           if (actionAt === 0) {
             port.acceptPrompt();
-            await prompting;
+            await expect(prompting).resolves.toBe(true);
             expectAccepted();
           }
           if (actionAt < settledAt) {
@@ -268,7 +275,7 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
         const next = send(nextText);
         expect(port.calls().at(-1)).toEqual({ op: "prompt", text: nextText });
         port.acceptPrompt();
-        await next;
+        await expect(next).resolves.toBe(true);
         expectAccepted();
       } finally {
         port.end();
@@ -297,11 +304,11 @@ function createSessions() {
   }> = [];
   const port: AgentPort = {
     open(onEvent) {
-      const state = deferred<AgentState>();
+      const state = deferred<SettingsState>();
       const acceptances: Deferred<PromptDisposition>[] = [];
       const answers: AnswerCall[] = [];
       const prompts: string[] = [];
-      const connection: AgentConnection = {
+      const connection: SettingsConnection = {
         getState: () => state.promise,
         getEntries: () => Promise.resolve({ entries: [], leafId: null }),
         switchSession: () => Promise.resolve({ cancelled: false }),
@@ -317,6 +324,8 @@ function createSessions() {
         newSession: () => Promise.resolve({ cancelled: false }),
         listModels: () => Promise.resolve([]),
         setModel: (model) => Promise.resolve(model),
+        listThinkingLevels: () => Promise.resolve(["off"]),
+        setThinkingLevel: () => Promise.resolve(),
         answerDialog: (id, value) => {
           answers.push({ id, value });
         },
@@ -413,7 +422,7 @@ test("T037 对话框在命令结算前只应答一次，断开后旧答复不生
         const expected = cancel ? null : value;
         agent.answerDialog("req-1", expected);
         expect(session.answers).toEqual([{ id: "req-1", value: expected }]);
-        expect(messages.some((message) => message.type === "prompt_result")).toBe(false);
+        expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
 
         for (let attempt = 0; attempt < duplicates; attempt++)
           agent.answerDialog("req-1", expected);
@@ -457,10 +466,7 @@ test("T037 对话框在命令结算前只应答一次，断开后旧答复不生
 
         session.accept("handled");
         await command;
-        expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
-          type: "prompt_result",
-          accepted: true,
-        });
+        expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
         agent.snapshot();
         const settled = messages.at(-1);
         expect(settled?.type === "snapshot" && settled.status.phase).toBe("idle");
@@ -515,11 +521,8 @@ test("T037 extension_error 可见并保留来源，handled 后仍可继续提问
       if (event) expect(errors[0]).toContain(event);
 
       sessions[0].accept("handled");
-      await command;
-      expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
-        type: "prompt_result",
-        accepted: true,
-      });
+      await expect(command).resolves.toBe(true);
+      expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
       agent.snapshot();
       const idle = messages.at(-1);
       expect(idle?.type === "snapshot" && idle.status.phase).toBe("idle");
@@ -527,11 +530,8 @@ test("T037 extension_error 可见并保留来源，handled 后仍可继续提问
       const next = agent.submitPrompt("下一条普通提问");
       expect(sessions[0].prompts).toEqual(["运行失败命令", "下一条普通提问"]);
       sessions[0].accept("started");
-      await next;
-      expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
-        type: "prompt_result",
-        accepted: true,
-      });
+      await expect(next).resolves.toBe(true);
+      expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
     }),
     {
       numRuns: 300,
@@ -567,10 +567,11 @@ function createSwitchFixture(initial: "a" | "b") {
     }));
     return { entries, leafId: entries.at(-1)?.id ?? null };
   };
-  const connection: AgentConnection = {
+  const connection: SettingsConnection = {
     getState: () =>
       Promise.resolve({
         model: { provider: "fixture", id: "local" },
+        thinkingLevel: "off",
         sessionId: current.id,
         sessionFile: current.path,
       }),
@@ -593,6 +594,8 @@ function createSwitchFixture(initial: "a" | "b") {
     },
     listModels: () => Promise.resolve([]),
     setModel: (model) => Promise.resolve(model),
+    listThinkingLevels: () => Promise.resolve(["off"]),
+    setThinkingLevel: () => Promise.resolve(),
     answerDialog: () => undefined,
     dispose() {
       disposed += 1;
@@ -681,17 +684,14 @@ test("SESSION-P01 切换串行、取消保留快照，重连使用最后目标",
           expect(fixture.switchCalls).toEqual([targetSession.path]);
 
           if (secondPick) await session.pickSession(async () => undefined);
-          if (send) await session.submitPrompt("切换中不能发送");
+          if (send) await expect(session.submitPrompt("切换中不能发送")).resolves.toBe(false);
           if (newSession) await session.newSession();
           expect(fixture.listCalls).toHaveLength(1);
           expect(fixture.switchCalls).toHaveLength(1);
           expect(fixture.newCalls()).toBe(0);
           expect(fixture.prompts).toEqual([]);
           if (send)
-            expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
-              type: "prompt_result",
-              accepted: false,
-            });
+            expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
 
           if (disconnect) {
             fixture.emit({ type: "process_exit", message: "Pi 进程退出（0）。" });
@@ -720,7 +720,7 @@ test("SESSION-P01 切换串行、取消保留快照，重连使用最后目标",
           });
 
           const after = session.submitPrompt("切换后");
-          await after;
+          await expect(after).resolves.toBe(true);
           expect(fixture.prompts).toEqual(["切换后"]);
           expect(await snapshotSession(session)).toMatchObject({
             id: expected.id,
@@ -770,10 +770,11 @@ function createCommandFixture() {
     }));
     return { entries, leafId: entries.at(-1)?.id ?? null };
   };
-  const connection: AgentConnection = {
+  const connection: SettingsConnection = {
     getState: () =>
       Promise.resolve({
         model: { provider: "fixture", id: "local" },
+        thinkingLevel: "off",
         sessionId: current.id,
         sessionFile: current.path,
         ...(name ? { sessionName: name } : {}),
@@ -794,6 +795,8 @@ function createCommandFixture() {
     newSession: () => Promise.resolve({ cancelled: false }),
     listModels: () => Promise.resolve([]),
     setModel: (model) => Promise.resolve(model),
+    listThinkingLevels: () => Promise.resolve(["off"]),
+    setThinkingLevel: () => Promise.resolve(),
     answerDialog: () => undefined,
     dispose: () => {
       disposed += 1;

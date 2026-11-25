@@ -1,0 +1,71 @@
+// 宿主契约测试：在工作台替身里验证消息校验、选区草稿和快照交付。
+import { expect, test, vi } from "vitest";
+import type { HostToWebview, WebviewToHost } from "../../src/contracts/sidebar";
+import { createChatHost } from "../../src/host/vscode/chatBridge";
+import { ChatSession } from "../../src/session/chatSession";
+import { createSettingsFixture } from "../fixtures/settingsSession";
+
+/** 只提供桥接用到的 VS Code 能力，避免测试依赖编辑器。 */
+function fakeVscode() {
+  const messages: unknown[] = [];
+  const input = vi.fn<() => Promise<string | undefined>>();
+  const quickPick = vi.fn<() => Promise<Record<string, unknown> | undefined>>();
+  return {
+    messages,
+    input,
+    quickPick,
+    api: {
+      showInputBox: input,
+      showQuickPick: quickPick,
+      showInformationMessage: vi.fn(),
+    },
+  };
+}
+
+test("HOST-01 只接受合法动作，选区草稿和快照交给页面", async () => {
+  const fixture = createSettingsFixture();
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/workspace" },
+    initialTarget: { kind: "file", path: "/sessions/a.jsonl" },
+    openPort: () => fixture.port,
+    remember: () => {},
+  });
+  const vscode = fakeVscode();
+  const host = createChatHost({
+    session,
+    ...vscode.api,
+    attachSelection: () => "fixture.txt:1-1\n```\nhello\n```",
+    openPiTerminal: () => undefined,
+  });
+  const first: HostToWebview[] = [];
+  const binding = host.bind((message) => first.push(message));
+
+  try {
+    binding.receive({ type: "ready" });
+    fixture.connections[0]!.resolveState();
+    await new Promise((resolve) => setImmediate(resolve));
+    fixture.connections[0]!.resolveEntries();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(first[0]?.type).toBe("snapshot");
+
+    // 缺少必填字段的提问和设置都不应触发会话操作。
+    binding.receive({ type: "prompt" } as unknown as WebviewToHost);
+    binding.receive({ type: "set_model", requestId: "s" } as unknown as WebviewToHost);
+    binding.receive({ type: "dialog", value: null } as unknown as WebviewToHost);
+    expect(first.filter((message) => message.type === "prompt_result")).toEqual([]);
+
+    binding.receive({ type: "attach_selection" });
+    expect(first).toContainEqual({
+      type: "draft",
+      text: "fixture.txt:1-1\n```\nhello\n```",
+      append: true,
+    });
+
+    binding.receive({ type: "rename_session" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(vscode.input).toHaveBeenCalledTimes(1);
+  } finally {
+    binding.dispose();
+    session.dispose();
+  }
+});

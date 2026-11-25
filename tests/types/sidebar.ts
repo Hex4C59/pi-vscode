@@ -1,0 +1,73 @@
+// 编译期用例，检查侧栏消息的必填字段和宿主数据边界。
+import type { HostToWebview, WebviewToHost } from "../../src/contracts/sidebar";
+
+const model = { provider: "e2e", id: "fixture" };
+const status = {
+  phase: "idle" as const,
+  session: { id: "session-a", name: "会话 A" },
+  model,
+  thinkingLevel: "low",
+  actions: {
+    canPrompt: true,
+    canStop: false,
+    canManageSessions: true,
+    canChangeSettings: true,
+    canOpenPiTerminal: false,
+  },
+};
+
+export const hostMessages: HostToWebview[] = [
+  { type: "snapshot", entries: [{ id: 1, kind: "user", text: "你好" }], status },
+  { type: "entry", entry: { id: 1, kind: "user", text: "你好，Pi" } },
+  { type: "status", status: { ...status, thinkingLevel: "medium" } },
+  { type: "draft", text: "选中的文本", append: true },
+  { type: "prompt_result", requestId: "request-1", accepted: true },
+  {
+    type: "settings_result",
+    requestId: "request-2",
+    sessionId: "session-a",
+    ok: true,
+    candidates: { sessionId: "session-a", model, models: [model], thinkingLevels: ["off", "low"] },
+  },
+  {
+    type: "settings_result",
+    requestId: "request-3",
+    sessionId: "session-a",
+    ok: false,
+    error: "Pi 拒绝了变更",
+  },
+  // @ts-expect-error 提问回执必须关联原请求。
+  { type: "prompt_result", accepted: true },
+  // @ts-expect-error 成功结果必须包含带会话信息的候选。
+  { type: "settings_result", requestId: "request-4", sessionId: "session-a", ok: true },
+  // @ts-expect-error 失败结果必须携带可展示的原因。
+  { type: "settings_result", requestId: "request-4", sessionId: "session-a", ok: false },
+  // @ts-expect-error 设置回执必须携带发起时的会话，避免旧会话结果覆盖当前页。
+  { type: "settings_result", requestId: "request-4", ok: true },
+];
+
+export const webviewMessages: WebviewToHost[] = [
+  { type: "ready" },
+  { type: "prompt", requestId: "request-1", text: "你好" },
+  { type: "read_settings", requestId: "request-2" },
+  { type: "set_model", requestId: "request-3", model },
+  { type: "set_thinking_level", requestId: "request-4", level: "low" },
+  { type: "dialog", id: "pi-dialog-1", value: null },
+  // @ts-expect-error 提问必须携带请求 ID。
+  { type: "prompt", text: "你好" },
+  // @ts-expect-error 设置请求必须携带请求 ID。
+  { type: "read_settings" },
+];
+
+export const snapshotWithFile: HostToWebview = {
+  type: "snapshot",
+  entries: [],
+  status: {
+    ...status,
+    session: {
+      id: "session-a",
+      // @ts-expect-error 持久会话文件路径留在宿主。
+      sessionFile: "session-a.jsonl",
+    },
+  },
+};

@@ -4,8 +4,9 @@
 | :--- | :--- | :--- | :--- |
 | 001 | pi-extension-rpc | done | 在侧栏运行第三方 Pi 扩展命令，支持对话框应答和启动超时后的原生终端入口。 |
 | 002 | session-core-persistence | done | 提取会话核心，支持 Pi 持久会话的新建、改名、恢复与切换。 |
+| 003 | react-sidebar | done | 用 React 重建侧栏，迁移会话操作，接入模型与推理档位设置。 |
 
-**下一个可用编号：003**
+**下一个可用编号：004**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

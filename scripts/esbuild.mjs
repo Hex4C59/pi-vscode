@@ -17,7 +17,8 @@ const host = {
 };
 const webview = {
   ...shared,
-  entryPoints: ["src/webview.ts"],
+  entryPoints: ["src/webview/main.tsx"],
+  jsx: "automatic",
   target: "es2022",
   outfile: "out/chat.js",
 };

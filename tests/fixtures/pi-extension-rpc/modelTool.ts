@@ -5,6 +5,7 @@ import { Type } from "typebox";
 
 export const toolProvider = "fixture-ext";
 export const toolModel = "fixture-tool-model";
+export const toolThinkingModel = "fixture-tool-thinking-model";
 export const toolName = "fixture_rpc_tool";
 export const toolResultText = "AC-05 工具结果";
 export const toolNotifyText = "AC-05 钩子通知";
@@ -26,6 +27,24 @@ export default function modelTool(pi: ExtensionAPI) {
         id: toolModel,
         name: toolModel,
         reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128_000,
+        maxTokens: 4_096,
+      },
+      {
+        id: toolThinkingModel,
+        name: toolThinkingModel,
+        reasoning: true,
+        thinkingLevelMap: {
+          off: "none",
+          low: "low",
+          medium: "medium",
+          high: "high",
+          xhigh: "xhigh",
+          max: "max",
+          minimal: null,
+        },
         input: ["text"],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         contextWindow: 128_000,

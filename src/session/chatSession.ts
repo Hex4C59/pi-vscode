@@ -19,22 +19,51 @@ export type SessionDialog = { id: string; title: string } & (
   | { method: "editor"; prefill?: string }
 );
 
+/** 页面据此启用操作；会话是唯一决定者。 */
+export interface SessionActions {
+  canPrompt: boolean;
+  canStop: boolean;
+  canManageSessions: boolean;
+  canChangeSettings: boolean;
+  canOpenPiTerminal: boolean;
+}
+
 export interface SessionStatus {
   phase: "offline" | "starting" | "idle" | "running" | "stopping" | "working";
   workspace?: string;
-  model?: string;
+  model?: { provider: string; id: string };
+  thinkingLevel?: string;
   session?: { id: string; name?: string };
   message?: string;
   dialog?: SessionDialog;
   startupDiagnostic?: AgentStartupFailure;
+  actions: SessionActions;
+}
+
+/** 设置页需要的候选；生效值仍是 status 里的模型与档位。 */
+export interface SessionSettings {
+  sessionId: string;
+  model?: { provider: string; id: string };
+  models: Array<{ provider: string; id: string }>;
+  thinkingLevels: string[];
 }
 
 export type SessionUpdate =
   | { type: "snapshot"; entries: TranscriptEntry[]; status: SessionStatus }
   | { type: "status"; status: SessionStatus }
   | { type: "entry"; entry: TranscriptEntry }
-  | { type: "draft"; text: string; append?: boolean }
-  | { type: "prompt_result"; accepted: boolean };
+  | { type: "draft"; text: string; append?: boolean };
+
+/** 手动可控的 Promise；用于先占住提问接受流程再发起 RPC。 */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {};
+  let reject: (error: Error) => void = () => {};
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
 
 export interface ChatSessionOptions {
   workspace?: { name: string; path: string };
@@ -53,6 +82,8 @@ export class ChatSession {
   private readonly transcript = new Transcript();
   private readonly dialogs = new Map<string, SessionDialog>();
   private acceptingPrompt?: Promise<PromptDisposition>;
+  /** 连接或会话变化时，用它结束挂起的设置请求。 */
+  private readonly pendingSettings = new Set<(error: Error) => void>();
   private activeRun = false;
   private target: SessionTarget;
   private sessionFile?: string;
@@ -65,12 +96,24 @@ export class ChatSession {
       phase: "offline",
       workspace: options.workspace?.name,
       message: options.workspace ? "尚未连接 Pi" : "请先打开一个工作区文件夹。",
+      actions: {
+        canPrompt: false,
+        canStop: false,
+        canManageSessions: false,
+        canChangeSettings: false,
+        canOpenPiTerminal: false,
+      },
     };
   }
 
   /** 把宿主保留的记录发给刚加载的侧栏。 */
   snapshot() {
     this.publishSnapshot();
+  }
+
+  /** 返回当前记录和状态的副本，供宿主组装页面快照。 */
+  getSnapshot(): { entries: TranscriptEntry[]; status: SessionStatus } {
+    return { entries: this.transcript.snapshot(), status: this.currentStatus() };
   }
 
   /** 订阅会话更新，返回解绑函数。 */
@@ -107,33 +150,33 @@ export class ChatSession {
     }
   }
 
-  /** 提交提问，并等 Pi 确认收下后让侧栏清空草稿。 */
-  async submitPrompt(text: string) {
+  /** 提交提问；返回 Pi 是否接受，轮次结束仍由事件报告。 */
+  async submitPrompt(text: string): Promise<boolean> {
     const connection = this.connection;
-    if (!connection || this.acceptingPrompt || this.status.phase !== "idle" || !text.trim()) {
-      this.emit({ type: "prompt_result", accepted: false });
-      return;
-    }
+    if (!connection || this.acceptingPrompt || this.status.phase !== "idle" || !text.trim())
+      return false;
     this.setPhase("running");
     this.emitEntry(this.transcript.append("user", text));
+    // 先占住接受流程，紧接着到达的「停止」必须等它结算。
+    const gate = deferred<PromptDisposition>();
+    this.acceptingPrompt = gate.promise;
     const acceptance = connection.submitPrompt(text);
-    this.acceptingPrompt = acceptance;
+    acceptance.then(gate.resolve, gate.reject);
     try {
-      const disposition = await acceptance;
-      if (this.connection !== connection) return;
-      this.emit({ type: "prompt_result", accepted: true });
+      const disposition = await gate.promise;
+      if (this.connection !== connection) return false;
       if (disposition === "handled" && !this.activeRun && !this.isStopping()) {
         await this.refreshAfterHandled(connection);
-        if (this.connection !== connection) return;
+        if (this.connection !== connection) return false;
         this.setPhase("idle");
       }
+      return true;
     } catch (error) {
-      if (this.connection !== connection) return;
-      this.emit({ type: "prompt_result", accepted: false });
-      if (this.isStopping()) return;
-      this.commandFailed(connection, error);
+      if (this.connection !== connection) return false;
+      if (!this.isStopping()) this.commandFailed(connection, error);
+      return false;
     } finally {
-      if (this.acceptingPrompt === acceptance) this.acceptingPrompt = undefined;
+      if (this.acceptingPrompt === gate.promise) this.acceptingPrompt = undefined;
     }
   }
 
@@ -217,8 +260,51 @@ export class ChatSession {
       }
       const model = await pick(models);
       if (!model || this.connection !== connection) return;
-      const { provider, id } = await connection.setModel(model);
-      if (this.connection === connection) this.status.model = `${provider}/${id}`;
+      await connection.setModel(model);
+    });
+  }
+
+  /** 读取当前会话的设置候选；生效值从 Pi 重新确认。 */
+  async readSettings(): Promise<SessionSettings> {
+    return this.settingsOperation(async (connection) => {
+      const state = await connection.getState();
+      if (this.connection !== connection) throw new Error("连接已切换");
+      this.applyState(state);
+      this.publishStatus();
+      return this.candidates(connection, state);
+    });
+  }
+
+  /** 选择模型并返回新候选；Pi 可能同时调整档位。 */
+  async setModel(model: AgentModel): Promise<SessionSettings> {
+    return this.settingsOperation(async (connection) => {
+      const models = await connection.listModels();
+      if (!models.some((item) => item.provider === model.provider && item.id === model.id))
+        throw new Error(`Pi 没有提供模型 ${model.provider}/${model.id}。`);
+      await connection.setModel(model);
+      if (this.connection !== connection) throw new Error("连接已切换");
+      const state = await connection.getState();
+      if (this.connection !== connection) throw new Error("连接已切换");
+      this.applyState(state);
+      this.publishStatus();
+      return this.candidates(connection, state);
+    });
+  }
+
+  /** 设置推理档位，并重新读取 Pi 钳制后的值。 */
+  async setThinkingLevel(level: string): Promise<SessionSettings> {
+    return this.settingsOperation(async (connection) => {
+      // 先校验当前模型的候选，未知档位不写 Pi。
+      const levels = await connection.listThinkingLevels();
+      if (this.connection !== connection) throw new Error("连接已切换");
+      if (!levels.includes(level)) throw new Error(`Pi 没有提供推理档位 ${level}。`);
+      await connection.setThinkingLevel(level);
+      if (this.connection !== connection) throw new Error("连接已切换");
+      const confirmed = await connection.getState();
+      if (this.connection !== connection) throw new Error("连接已切换");
+      this.applyState(confirmed);
+      this.publishStatus();
+      return this.candidates(connection, confirmed);
     });
   }
 
@@ -316,7 +402,8 @@ export class ChatSession {
   }
 
   private applyState(state: Awaited<ReturnType<AgentConnection["getState"]>>) {
-    this.status.model = state.model && `${state.model.provider}/${state.model.id}`;
+    this.status.model = state.model ? { ...state.model } : undefined;
+    this.status.thinkingLevel = state.thinkingLevel;
     this.status.session = {
       id: state.sessionId,
       ...(state.sessionName ? { name: state.sessionName } : {}),
@@ -336,7 +423,19 @@ export class ChatSession {
   }
 
   private currentStatus(): SessionStatus {
-    return { ...this.status, dialog: this.dialogs.values().next().value };
+    const idle = this.status.phase === "idle" && this.dialogs.size === 0;
+    const running = this.status.phase === "running";
+    return {
+      ...this.status,
+      dialog: this.dialogs.values().next().value,
+      actions: {
+        canPrompt: idle,
+        canStop: running,
+        canManageSessions: idle,
+        canChangeSettings: idle,
+        canOpenPiTerminal: this.status.startupDiagnostic !== undefined,
+      },
+    };
   }
 
   private isStopping() {
@@ -375,16 +474,66 @@ export class ChatSession {
 
   private disconnect(connection: AgentConnection, message: string) {
     if (this.connection !== connection) return;
-    const awaitingAcceptance = this.acceptingPrompt !== undefined;
+    this.abortSettings("Pi 已断开，设置未生效。");
     this.dispose();
     this.setPhase("offline", String(message).slice(0, 12_000));
-    if (awaitingAcceptance) this.emit({ type: "prompt_result", accepted: false });
+  }
+
+  /** 结束所有挂起的设置请求，旧结果不再能写当前状态。 */
+  private abortSettings(message: string) {
+    for (const reject of [...this.pendingSettings]) reject(new Error(message));
+    this.pendingSettings.clear();
   }
 
   private commandFailed(connection: AgentConnection, error: unknown) {
     if (this.connection !== connection) return;
     this.emitEntry(this.transcript.append("error", String(error)));
     this.setPhase(this.activeRun ? "running" : "idle");
+  }
+
+  /** 设置操作串行执行；忙时直接拒绝，避免并发写同一连接。 */
+  private async settingsOperation<T>(
+    action: (connection: AgentConnection) => Promise<T>,
+  ): Promise<T> {
+    const connection = this.connection;
+    if (!connection) throw new Error("Pi 尚未连接。");
+    if (this.status.phase !== "idle") throw new Error("Pi 正在处理上一项操作，请稍后再改设置。");
+    this.setPhase("working");
+    // 会话一变，挂起的设置请求立即结束，不让旧结果写回新状态。
+    let abort: (error: Error) => void = () => {};
+    const aborted = new Promise<never>((_, reject) => {
+      abort = (error: Error) => reject(error);
+      this.pendingSettings.add(abort);
+    });
+    try {
+      const result = await Promise.race([action(connection), aborted]);
+      if (this.connection === connection) this.setPhase(this.activeRun ? "running" : "idle");
+      return result;
+    } catch (error) {
+      if (this.connection === connection) this.setPhase(this.activeRun ? "running" : "idle");
+      throw error instanceof Error ? error : new Error(String(error));
+    } finally {
+      // 只移除自己，别把其他仍在进行的设置一并解除。
+      this.pendingSettings.delete(abort);
+    }
+  }
+
+  /** 从 Pi 重新读取候选，返回设置页需要的最小集合。 */
+  private async candidates(
+    connection: AgentConnection,
+    state: Awaited<ReturnType<AgentConnection["getState"]>>,
+  ): Promise<SessionSettings> {
+    const [models, thinkingLevels] = await Promise.all([
+      connection.listModels(),
+      connection.listThinkingLevels(),
+    ]);
+    if (this.connection !== connection) throw new Error("连接已切换");
+    return {
+      sessionId: state.sessionId,
+      ...(state.model ? { model: state.model } : {}),
+      models,
+      thinkingLevels,
+    };
   }
 
   private handleDialog(event: AgentUiRequest) {
@@ -411,8 +560,10 @@ export class ChatSession {
   private onEvent(connection: AgentConnection, event: AgentEvent) {
     switch (event.type) {
       case "state": {
-        const { model } = event.state;
-        this.status.model = model && `${model.provider}/${model.id}`;
+        const changed = event.state.sessionId !== this.status.session?.id;
+        this.applyState(event.state);
+        // 会话身份或连接变了，旧设置结果不再属于当前页面。
+        if (changed) this.abortSettings("Pi 已切换会话，设置未生效。");
         this.publishStatus();
         break;
       }

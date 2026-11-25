@@ -1,5 +1,9 @@
 // Pi 适配：把 RPC 命令和事件转换成会话端口使用的数据。
-import type { RpcExtensionUIRequest, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type {
+  RpcCommand,
+  RpcExtensionUIRequest,
+  SessionEntry,
+} from "@earendil-works/pi-coding-agent";
 import type {
   AgentCommand,
   AgentConnection,
@@ -20,6 +24,8 @@ import { PiRpc, type PiEvent } from "./piRpc";
 function modelInfo({ id, provider }: AgentModel): AgentModel {
   return { id, provider };
 }
+
+type ThinkingLevelArg = Extract<RpcCommand, { type: "set_thinking_level" }>["level"];
 
 /** 把消息内容收成纯文本；本轮不渲染附件，图片留占位。 */
 function contentText(content: string | Array<{ type: string; text?: string }>): string {
@@ -198,6 +204,7 @@ class PiConnection implements AgentConnection {
       const { data } = await this.rpc.request({ type: "get_state" }, 30_000);
       return {
         ...(data.model ? { model: modelInfo(data.model) } : {}),
+        thinkingLevel: data.thinkingLevel,
         sessionId: data.sessionId,
         ...(data.sessionFile ? { sessionFile: data.sessionFile } : {}),
         ...(data.sessionName ? { sessionName: data.sessionName } : {}),
@@ -264,6 +271,17 @@ class PiConnection implements AgentConnection {
   async setModel({ id, provider }: AgentModel): Promise<AgentModel> {
     const { data } = await this.rpc.request({ type: "set_model", modelId: id, provider });
     return modelInfo(data);
+  }
+
+  /** 返回 Pi 针对当前模型列出的档位。 */
+  async listThinkingLevels(): Promise<string[]> {
+    const { data } = await this.rpc.request({ type: "get_available_thinking_levels" });
+    return data.levels;
+  }
+
+  /** 提交档位；成功回执不带确认值，生效值由后续 get_state 提供。 */
+  async setThinkingLevel(level: string): Promise<void> {
+    await this.rpc.request({ type: "set_thinking_level", level: level as ThinkingLevelArg });
   }
 
   /** 用原请求 ID 直接应答，不等待普通命令结算。 */

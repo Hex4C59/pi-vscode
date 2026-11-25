@@ -93,18 +93,17 @@ test("AC-02 四种提示重复提交同一答复只送一帧", async () => {
       expect(dialog, `${method} 应先有一个待答项`).toBeDefined();
       // 命令还没拿到答复，预设结果和提问结算都不该出现。
       expect(notices()).not.toContain(result);
-      expect(messages.filter((message) => message.type === "prompt_result")).toHaveLength(0);
+      expect(status()?.phase).toBe("running");
 
       agent.answerDialog(dialog!.id, dialogAnswer[method]);
       agent.answerDialog(dialog!.id, dialogAnswer[method]);
-      await prompting;
+      // 命令的接受结果由发起调用返回，不再广播到订阅。
+      await expect(prompting).resolves.toBe(true);
 
       await expect.poll(notices, { timeout: 20_000 }).toContain(result);
       expect(notices().filter((text) => text === result)).toEqual([result]);
       expect(status()?.dialog).toBeUndefined();
-      expect(messages.filter((message) => message.type === "prompt_result")).toEqual([
-        { type: "prompt_result", accepted: true },
-      ]);
+      expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
       expect(status()?.phase).toBe("idle");
 
       const sent = (await answers()).slice(before);

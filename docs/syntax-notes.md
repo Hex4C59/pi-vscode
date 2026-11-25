@@ -248,3 +248,27 @@ function deferred<T>() {
 
 - `--ozone-platform=headless` 让 Electron 使用虚拟屏幕启动，适用于没有图形会话的 Linux 环境。
 - `--ozone-override-screen-size` 的值按 `宽,高` 写，单位是像素。`tests/e2e/desktop.ts` 在无头模式下设置这个参数，给并排打开的编辑区和侧栏留出空间。
+
+## React 挂载（`createRoot` + StrictMode）
+
+**是什么。** React 19 用一个根对象管理整棵界面树：`createRoot(element).render(<App/>)` 取代了 `ReactDOM.render`。
+
+**什么行为。** `StrictMode` 在开发构建里会故意挂载 → 卸载 → 再挂载，用来暴露副作用没有被清理的问题。生产构建没有这次重复。
+
+**对应代码。** `src/webview/main.tsx` 先取一次 `acquireVsCodeApi()`（一个页面只能取一次），再挂载 `<ChatApp>`。`src/webview/chatApp.tsx` 在 effect 里创建页面通道，返回的函数负责解绑；因为 StrictMode 会重跑 effect，宿主必须让重复 `ready` 幂等——`src/host/vscode/chatBridge.ts` 的 `ready` 分支就是为此补发快照而不是重复订阅。
+
+## 按记录 ID 更新
+
+**是什么。** 聊天记录是一维数组，流式回复和工具输出会反复修改同一条。
+
+**什么行为。** 页面用记录 `id` 做 React `key`，reducer 按 `id` 找到原位置替换，而不是追加。这样同一条工具卡在多次更新时保留 DOM，`<details open>` 的展开状态不会被重置。
+
+**对应代码。** `src/webview/sidebarState.ts` 的 `entry` 分支，`src/webview/transcriptView.tsx` 的 `key={entry.id}`。
+
+## Webview 提问回执绑定到请求
+
+**是什么。** 提问提交后，Pi 的接受结果要回到"发起这次提交的那个页面"。
+
+**什么行为。** 页面发 `prompt { requestId, text }` 并记下提交时的草稿版本；宿主只向发起绑定回 `prompt_result { requestId, accepted }`。页面收到匹配的成功回执、且草稿版本没再变化时才清空草稿；失败或迟到的回执保留草稿。
+
+**对应代码。** 页面侧 `sidebarState.ts` 的 `submit` / `prompt_result` 分支，宿主侧 `chatBridge.ts` 的 `settings`/`submitPrompt` 回执投递，绑定销毁后不再投递。

@@ -12,9 +12,7 @@ import { scenario } from "./scenario";
 type Ui = Parameters<Parameters<typeof scenario>[2]>[0]["ui"];
 
 async function sendPrompt(ui: Ui, text: string) {
-  await until("回到可发送状态", () =>
-    ui.view(`!d.querySelector('#new-session')?.disabled && !d.querySelector('#model')?.disabled`),
-  );
+  await until("回到可发送状态", () => ui.view(`!d.querySelector('#new-session')?.disabled`));
   const before = await ui.view<number>(`d.querySelectorAll('.assistant').length`);
   await ui.click("#prompt");
   await ui.type(text);
@@ -24,7 +22,7 @@ async function sendPrompt(ui: Ui, text: string) {
   );
   await until("回复结束并回到空闲", () =>
     ui.view(
-      `d.querySelectorAll('.assistant').length > ${before} && !d.querySelector('#model')?.disabled && d.querySelector('.assistant')?.textContent.includes(${JSON.stringify(finalText)})`,
+      `d.querySelectorAll('.assistant').length > ${before} && !d.querySelector('#new-session')?.disabled && d.querySelector('.assistant')?.textContent.includes(${JSON.stringify(finalText)})`,
     ),
   );
 }

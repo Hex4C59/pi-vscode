@@ -12,6 +12,8 @@ export default defineConfig({
           include: ["tests/e2e/**/*.test.ts"],
           testTimeout: 90_000,
           hookTimeout: 30_000,
+          // 每条桌面用例都要起一个编辑器和 Pi，两个文件并行时内存不够，界面会卡住不响应。
+          fileParallelism: false,
         },
       },
     ],

@@ -3,10 +3,16 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { setImmediate as flushIo } from "node:timers/promises";
 import { expect, test, vi } from "vitest";
 import { createPiAgent } from "../../src/host/pi/piAgent";
 import { ChatSession, type SessionStatus, type SessionUpdate } from "../../src/session/chatSession";
-import type { AgentConnection, AgentEvent, AgentPort } from "../../src/session/agentPort";
+import type { AgentEvent, AgentPort } from "../../src/session/agentPort";
+import {
+  createSettingsFixture,
+  type SettingsConnection,
+  type SettingsState,
+} from "../fixtures/settingsSession";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -44,6 +50,247 @@ async function withSession(
   }
 }
 
+type SettingsApi = {
+  getSnapshot(): unknown;
+  readSettings(): Promise<{
+    sessionId: string;
+    model?: { provider: string; id: string };
+    models: Array<{ provider: string; id: string }>;
+    thinkingLevels: string[];
+  }>;
+  setModel(model: { provider: string; id: string }): Promise<unknown>;
+  setThinkingLevel(level: string): Promise<unknown>;
+};
+
+function settingsApi(session: ChatSession) {
+  return session as unknown as SettingsApi;
+}
+
+async function connectSettings(
+  session: ChatSession,
+  fixture: ReturnType<typeof createSettingsFixture>,
+) {
+  const connecting = session.connect();
+  await flushIo();
+  fixture.connections[0]!.resolveState();
+  await flushIo();
+  fixture.connections[0]!.resolveEntries();
+  await connecting;
+}
+
+test("SETTINGS-01 读取设置、同步 Pi 确认值并拒绝未知选择", async () => {
+  const fixture = createSettingsFixture();
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/workspace" },
+    initialTarget: { kind: "file", path: "/sessions/a.jsonl" },
+    openPort: () => fixture.port,
+    remember: () => {},
+  });
+  try {
+    await connectSettings(session, fixture);
+    expect(settingsApi(session).getSnapshot, "会话应提供同步快照").toBeTypeOf("function");
+    expect(settingsApi(session).readSettings, "会话应提供设置读取").toBeTypeOf("function");
+    expect(settingsApi(session).setModel, "会话应提供模型设置").toBeTypeOf("function");
+    expect(settingsApi(session).setThinkingLevel, "会话应提供档位设置").toBeTypeOf("function");
+    expect(settingsApi(session).getSnapshot()).toMatchObject({
+      status: { model: { provider: "fixture", id: "plain" }, thinkingLevel: "off" },
+    });
+
+    const reading = settingsApi(session).readSettings();
+    await flushIo();
+    fixture.connections[0]!.resolveState();
+    const candidates = await reading;
+    expect(candidates).toEqual({
+      sessionId: "session-a",
+      model: { provider: "fixture", id: "plain" },
+      models: fixture.models,
+      thinkingLevels: ["off"],
+    });
+    expect(fixture.connections[0]!.calls).toEqual([
+      "get_state",
+      "get_entries",
+      "get_state",
+      "list_models",
+      "list_thinking_levels",
+    ]);
+
+    await expect(
+      settingsApi(session).setThinkingLevel("high"),
+      "普通模型不能选择未提供的档位",
+    ).rejects.toThrow("high");
+    expect(fixture.connections[0]!.calls).not.toContain("set_thinking_level");
+
+    const changing = settingsApi(session).setModel({ provider: "fixture", id: "reasoning" });
+    await flushIo();
+    expect(fixture.connections[0]!.calls.filter((call) => call === "list_models")).toHaveLength(2);
+    fixture.connections[0]!.resolveModel({ provider: "fixture", id: "reasoning" });
+    await flushIo();
+    fixture.connections[0]!.resolveState();
+    const changed = await changing;
+    expect(changed).toMatchObject({
+      sessionId: "session-a",
+      model: { provider: "fixture", id: "reasoning" },
+      thinkingLevels: ["off", "low", "medium", "high"],
+    });
+    expect(settingsApi(session).getSnapshot()).toMatchObject({
+      status: {
+        model: { provider: "fixture", id: "reasoning" },
+        thinkingLevel: "high",
+        session: { id: "session-a" },
+      },
+    });
+
+    const level = settingsApi(session).setThinkingLevel("low");
+    await flushIo();
+    fixture.connections[0]!.resolveLevel("low");
+    await flushIo();
+    fixture.connections[0]!.resolveState();
+    await expect(level).resolves.toMatchObject({
+      model: { provider: "fixture", id: "reasoning" },
+      thinkingLevels: ["off", "low", "medium", "high"],
+    });
+    expect(settingsApi(session).getSnapshot()).toMatchObject({ status: { thinkingLevel: "low" } });
+  } finally {
+    session.dispose();
+  }
+});
+
+test("SETTINGS-01 RPC 失败保留确认值，忙时拒绝第二次设置", async () => {
+  const fixture = createSettingsFixture();
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/workspace" },
+    initialTarget: { kind: "file", path: "/sessions/a.jsonl" },
+    openPort: () => fixture.port,
+    remember: () => {},
+  });
+  try {
+    await connectSettings(session, fixture);
+    expect(settingsApi(session).getSnapshot).toBeTypeOf("function");
+    expect(settingsApi(session).setModel).toBeTypeOf("function");
+    expect(settingsApi(session).setThinkingLevel).toBeTypeOf("function");
+    const changing = settingsApi(session).setModel({ provider: "fixture", id: "reasoning" });
+    await flushIo();
+    await expect(
+      settingsApi(session).setThinkingLevel("low"),
+      "设置期间不接受第二次操作",
+    ).rejects.toThrow();
+    expect(fixture.connections[0]!.calls).not.toContain("set_thinking_level");
+    fixture.connections[0]!.resolveModel(
+      { provider: "fixture", id: "reasoning" },
+      "Pi 拒绝了模型变更",
+    );
+    await expect(changing).rejects.toThrow("Pi 拒绝了模型变更");
+    expect(settingsApi(session).getSnapshot()).toMatchObject({
+      status: {
+        phase: "idle",
+        model: { provider: "fixture", id: "plain" },
+        thinkingLevel: "off",
+      },
+    });
+  } finally {
+    session.dispose();
+  }
+});
+
+test("SETTINGS-01 会话改变后刷新候选，旧连接结果不覆盖新会话", async () => {
+  const fixture = createSettingsFixture();
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/workspace" },
+    initialTarget: { kind: "file", path: "/sessions/a.jsonl" },
+    openPort: () => fixture.port,
+    remember: () => {},
+  });
+  try {
+    await connectSettings(session, fixture);
+    expect(settingsApi(session).getSnapshot).toBeTypeOf("function");
+    expect(settingsApi(session).readSettings).toBeTypeOf("function");
+    expect(settingsApi(session).setModel).toBeTypeOf("function");
+    const stale = settingsApi(session).readSettings();
+    await flushIo();
+    // 设置等待期间由 Pi 发出新会话状态，模拟扩展命令或运行时切换。
+    const switchedState = {
+      ...fixture.connections[0]!.state(),
+      sessionId: "session-b",
+      sessionFile: "/sessions/b.jsonl",
+      model: { provider: "fixture", id: "reasoning" },
+      thinkingLevel: "medium",
+    };
+    fixture.connections[0]!.emit({ type: "state", state: switchedState as SettingsState });
+    await expect(stale).rejects.toThrow();
+    // 已中止的旧请求仍在 Pi 侧排队，先结算它，避免占用下一条状态请求。
+    fixture.connections[0]!.resolveState();
+    expect(settingsApi(session).getSnapshot()).toMatchObject({
+      status: {
+        session: { id: "session-b" },
+        model: { provider: "fixture", id: "reasoning" },
+        thinkingLevel: "medium",
+      },
+    });
+
+    const reading = settingsApi(session).readSettings();
+    await flushIo();
+    fixture.connections[0]!.resolveState();
+    await expect(reading).resolves.toEqual({
+      sessionId: "session-b",
+      model: { provider: "fixture", id: "reasoning" },
+      models: fixture.models,
+      thinkingLevels: ["off", "low", "medium", "high"],
+    });
+
+    const changing = settingsApi(session).setModel({ provider: "fixture", id: "plain" });
+    await flushIo();
+    session.dispose();
+    fixture.connections[0]!.resolveModel({ provider: "fixture", id: "plain" });
+    await expect(changing).rejects.toThrow();
+    // 断开后保留会话身份，但不保留已失效的模型。
+    expect(settingsApi(session).getSnapshot()).toMatchObject({
+      status: { session: { id: "session-b" }, model: undefined },
+    });
+  } finally {
+    session.dispose();
+  }
+});
+
+test("SETTINGS-01 同一连接内会话变化后，旧设置完成不能覆盖新状态", async () => {
+  const fixture = createSettingsFixture();
+  const session = new ChatSession({
+    workspace: { name: "fixture", path: "/workspace" },
+    initialTarget: { kind: "file", path: "/sessions/a.jsonl" },
+    openPort: () => fixture.port,
+    remember: () => {},
+  });
+  try {
+    await connectSettings(session, fixture);
+    expect(settingsApi(session).getSnapshot).toBeTypeOf("function");
+    expect(settingsApi(session).setModel).toBeTypeOf("function");
+    const changing = settingsApi(session).setModel({ provider: "fixture", id: "reasoning" });
+    await flushIo();
+    // Pi 在设置操作完成前已切到另一条会话，模拟当前连接交付的新身份。
+    const current: SettingsState = fixture.connections[0]!.state();
+    const switched: SettingsState = {
+      ...current,
+      sessionId: "session-b",
+      sessionFile: "/sessions/b.jsonl",
+      model: { provider: "fixture", id: "reasoning" },
+      thinkingLevel: "medium",
+    };
+    fixture.connections[0]!.emit({ type: "state", state: switched });
+    const snapshot = settingsApi(session).getSnapshot() as { status: unknown };
+    expect(snapshot.status).toMatchObject({
+      session: { id: "session-b" },
+      model: { provider: "fixture", id: "reasoning" },
+      thinkingLevel: "medium",
+    });
+    fixture.connections[0]!.resolveModel({ provider: "fixture", id: "reasoning" });
+    await expect(changing).rejects.toThrow();
+    expect(settingsApi(session).getSnapshot()).toMatchObject({
+      status: { session: { id: "session-b" }, thinkingLevel: "medium" },
+    });
+  } finally {
+    session.dispose();
+  }
+});
+
 const phase = (messages: SessionUpdate[]) =>
   messages.findLast((message) => message.type === "status" || message.type === "snapshot")?.status
     .phase as SessionStatus["phase"] | undefined;
@@ -61,9 +308,10 @@ test("SESSION-01 直到 agent_settled 才可再发送，重开能恢复两条记
         ),
       )
       .toBe(true);
-    await session.submitPrompt("不能提前发送");
+    const rejected = await session.submitPrompt("不能提前发送");
     expect(phase(messages)).toBe("running");
-    expect(messages.at(-1)).toEqual({ type: "prompt_result", accepted: false });
+    expect(rejected).toBe(false);
+    expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
     await writeFile(join(cwd, "settle"), "");
     await expect.poll(() => phase(messages)).toBe("idle");
     session.snapshot();
@@ -107,6 +355,18 @@ test("SESSION-02 等 Pi 接受提问后再发送中止", async () => {
   });
 });
 
+test("SESSION-07 Pi 拒绝提问后恢复空闲且可继续提问", async () => {
+  await withSession(async (session, _, messages) => {
+    await expect(session.submitPrompt("reject")).resolves.toBe(false);
+    expect(phase(messages)).toBe("idle");
+    expect(session.getSnapshot().entries.at(-1)).toMatchObject({
+      kind: "error",
+      text: expect.stringContaining("fixture rejected prompt"),
+    });
+    await expect(session.submitPrompt("下一条提问")).resolves.toBe(true);
+  });
+});
+
 test("SESSION-03 用 getEntries 恢复会话身份、模型和活跃历史，旧连接事件不改新快照", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "pi-session-"));
   const entries = [
@@ -143,7 +403,11 @@ test("SESSION-03 用 getEntries 恢复会话身份、模型和活跃历史，旧
     const snapshot = messages.at(-1);
     expect(snapshot).toMatchObject({
       type: "snapshot",
-      status: { phase: "idle", session: { id: "fixture-session" }, model: "test/local" },
+      status: {
+        phase: "idle",
+        session: { id: "fixture-session" },
+        model: { provider: "test", id: "local" },
+      },
       entries: [
         { kind: "user", text: "恢复的问题" },
         { kind: "assistant", text: "恢复的回复" },
@@ -311,10 +575,11 @@ function createSwitchFixture() {
     return { entries, leafId: entries.at(-1)?.id ?? null };
   };
 
-  const connection: AgentConnection = {
+  const connection: SettingsConnection = {
     getState: () =>
       Promise.resolve({
         model: { provider: "fixture", id: "local" },
+        thinkingLevel: "off",
         sessionId: current.id,
         sessionFile: current.path,
         ...(sessionName ? { sessionName } : {}),
@@ -342,6 +607,8 @@ function createSwitchFixture() {
     },
     listModels: () => Promise.resolve([]),
     setModel: (model) => Promise.resolve(model),
+    listThinkingLevels: () => Promise.resolve(["off"]),
+    setThinkingLevel: () => Promise.resolve(),
     answerDialog: () => undefined,
     dispose() {
       disposed += 1;
@@ -436,15 +703,13 @@ test("SESSION-04 新建后恢复旧会话，切换串行且旧结果不写新快
     // 打开选择器和切换挂起期间，第二个操作不能写向 Pi。
     const secondPick = session.pickSession(async () => undefined);
     await session.newSession();
-    await session.submitPrompt("working 时不能发送");
+    const rejected = await session.submitPrompt("working 时不能发送");
     expect(fixture.switchCalls).toHaveLength(1);
     expect(fixture.listCalls).toHaveLength(1);
     expect(fixture.calls().newCalls).toBe(1);
     expect(fixture.prompts).toEqual([]);
-    expect(messages.filter((message) => message.type === "prompt_result").at(-1)).toEqual({
-      type: "prompt_result",
-      accepted: false,
-    });
+    expect(rejected).toBe(false);
+    expect(messages).not.toContainEqual(expect.objectContaining({ type: "prompt_result" }));
     await secondPick;
 
     fixture.port.resolveSwitch(0);
@@ -484,20 +749,19 @@ test("SESSION-04 新建后恢复旧会话，切换串行且旧结果不写新快
 });
 
 async function sessionSnapshot(session: ChatSession) {
-  const messages: SessionUpdate[] = [];
-  const unsubscribe = session.subscribe((message) => messages.push(message));
-  session.snapshot();
-  unsubscribe();
-  const snapshot = messages.at(-1);
-  return snapshot?.type === "snapshot"
-    ? {
-        phase: snapshot.status.phase,
-        session: snapshot.status.session,
-        entries: snapshot.entries.flatMap((entry) =>
-          entry.kind === "user" || entry.kind === "assistant" ? [entry.text] : [],
-        ),
-      }
-    : undefined;
+  const api = session as ChatSession & { getSnapshot(): unknown };
+  expect(api.getSnapshot, "会话应提供同步快照").toBeTypeOf("function");
+  const snapshot = api.getSnapshot() as {
+    status: { phase: SessionStatus["phase"]; session?: { id: string; name?: string } };
+    entries: Array<{ kind: string; text?: string }>;
+  };
+  return {
+    phase: snapshot.status.phase,
+    session: snapshot.status.session,
+    entries: snapshot.entries.flatMap((entry) =>
+      entry.kind === "user" || entry.kind === "assistant" ? [entry.text ?? ""] : [],
+    ),
+  };
 }
 
 test("SESSION-05 Pi 取消切换时保留身份和历史", async () => {

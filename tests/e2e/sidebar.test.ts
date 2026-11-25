@@ -82,6 +82,18 @@ scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, de
     ).toBe(true);
     expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(`${editedText}\n`);
   });
+  await step("同一条工具记录更新后保留展开状态", async () => {
+    // 展开后等 Pi 再推一次同一工具的状态，确认详情仍打开。
+    // 同一条工具记录在增量更新后仍应只有一张卡片，且保持展开。
+    const sameCard = await until("工具卡仍保持展开", () =>
+      ui.view<boolean>(`(() => {
+        const cards = [...d.querySelectorAll('details.tool')];
+        return cards.length === 1 && cards[0].open;
+      })()`),
+    );
+    expect(sameCard, "同一条工具增量不应新建或收起卡片").toBe(true);
+  });
+
   await step("确认 Markdown 和清空草稿", async () => {
     await until("显示加粗的模型回复", () =>
       ui.view(`d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)}`),
@@ -468,21 +480,22 @@ scenario(
   "AC-05",
   "扩展模型调用工具并在钩子中通知",
   async ({ ui, desktop, directory, artifacts, step }) => {
-    await step("从模型选择器核对并切到扩展模型", async () => {
-      await ui.click("#model");
-      await until("模型选择器已打开", ui.quickPickOpen);
-      await ui.filterQuickPick(toolModel);
-      await until("筛选出一行", async () => (await ui.quickPickItems()).length === 1);
-      const items = await ui.quickPickItems();
+    await step("从 Settings 核对并切到扩展注册的模型", async () => {
+      await ui.openSettings();
+      const items = await ui.view<Array<{ value: string; label: string }>>(
+        `[...d.querySelectorAll('#settings-model-select option')]
+          .map(option => ({ value: option.value, label: option.textContent.trim() }))`,
+      );
       await writeFile(join(directory, "model.json"), JSON.stringify(items, null, 2));
       artifacts.push("model.json");
-      expect(items[0]).toEqual({ label: toolModel, description: toolProvider, detail: "" });
-      await ui.selectQuickPick(toolModel);
-      await until("侧栏显示扩展模型", () =>
-        ui.view<boolean>(
-          `d.querySelector('#model')?.textContent === ${JSON.stringify(`${toolProvider}/${toolModel}`)}`,
-        ),
+      expect(items.some((item) => item.label === `${toolProvider}/${toolModel}`)).toBe(true);
+      await ui.selectModel(`${toolProvider}/${toolModel}`);
+      const confirmed = await ui.view<{ provider: string; id: string }>(
+        `({ provider: d.querySelector('#settings-model')?.dataset.provider,
+            id: d.querySelector('#settings-model')?.dataset.modelId })`,
       );
+      expect(confirmed).toEqual({ provider: toolProvider, id: toolModel });
+      await ui.backToChat();
     });
     await step("发送工具调用提问", async () => {
       await ui.click("#prompt");

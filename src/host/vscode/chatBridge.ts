@@ -1,0 +1,328 @@
+// 页面桥接：把页面动作转给会话，快照与私有回执只送回发起绑定。
+import type {
+  HostToWebview,
+  SidebarModel,
+  SidebarSettingsCandidates,
+  SidebarSnapshot,
+  WebviewToHost,
+} from "../../contracts/sidebar";
+import type { AgentCommand } from "../../session/agentPort";
+import type { ChatSession } from "../../session/chatSession";
+import type { SessionSummary } from "../../session/sessionHistory";
+
+// 命令列表里只写来源，不把 Pi 的 scope 原词直接漏到界面上。
+const commandScopeText: Record<AgentCommand["sourceInfo"]["scope"], string> = {
+  user: "用户",
+  project: "项目",
+  temporary: "临时",
+};
+
+/** 会话维护的页面状态和设置操作，测试可以改为可控替身。 */
+export interface ChatBridgeDependencies {
+  snapshot(): SidebarSnapshot;
+  subscribe(listener: (update: HostToWebview) => void): () => void;
+  connect(): Promise<void>;
+  submitPrompt(text: string): Promise<boolean>;
+  readSettings(): Promise<SidebarSettingsCandidates>;
+  setModel(model: SidebarModel): Promise<SidebarSettingsCandidates>;
+  setThinkingLevel(level: string): Promise<SidebarSettingsCandidates>;
+  /** 由会话自己发出 draft 事件，桥接只负责触发选择。 */
+  pickCommand(): Promise<unknown>;
+}
+
+/** 一个页面绑定：收到动作、发送消息，销毁后不再接收任何结果。 */
+export interface ChatBridgeBinding {
+  receive(message: WebviewToHost): void;
+  dispose(): void;
+}
+
+/** 组装桥接；每个页面绑定各自订阅一次会话增量。 */
+export function createChatBridge(dependencies: ChatBridgeDependencies) {
+  return {
+    /** 为一次页面加载建立绑定；重复 ready 不会重复订阅。 */
+    bind(post: (message: HostToWebview) => void): ChatBridgeBinding {
+      let alive = true;
+      let ready = false;
+      let unsubscribe: (() => void) | undefined;
+      const send = (message: HostToWebview) => {
+        if (alive) post(message);
+      };
+
+      const settings = (
+        requestId: string,
+        originSession: string,
+        run: () => Promise<SidebarSettingsCandidates>,
+      ) => {
+        run().then(
+          (candidates) =>
+            send({
+              type: "settings_result",
+              requestId,
+              sessionId: originSession,
+              ok: true,
+              candidates,
+            }),
+          (error: unknown) =>
+            send({
+              type: "settings_result",
+              requestId,
+              sessionId: originSession,
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        );
+      };
+
+      const dispatch = (message: WebviewToHost) => {
+        switch (message.type) {
+          case "ready":
+            if (ready) {
+              // React 严格模式会重建通道；重复 ready 补一份当前快照即可。
+              send(dependencies.snapshot());
+              return;
+            }
+            ready = true;
+            send(dependencies.snapshot());
+            unsubscribe = dependencies.subscribe((update) => send(update));
+            void dependencies.connect();
+            return;
+          case "connect":
+            void dependencies.connect();
+            return;
+          case "prompt":
+            void dependencies.submitPrompt(message.text).then(
+              (accepted) => send({ type: "prompt_result", requestId: message.requestId, accepted }),
+              () => send({ type: "prompt_result", requestId: message.requestId, accepted: false }),
+            );
+            return;
+          case "read_settings": {
+            const originSession = dependencies.snapshot().status.session?.id ?? "";
+            settings(message.requestId, originSession, () => dependencies.readSettings());
+            return;
+          }
+          case "set_model": {
+            const originSession = dependencies.snapshot().status.session?.id ?? "";
+            settings(message.requestId, originSession, () => dependencies.setModel(message.model));
+            return;
+          }
+          case "set_thinking_level": {
+            const originSession = dependencies.snapshot().status.session?.id ?? "";
+            settings(message.requestId, originSession, () =>
+              dependencies.setThinkingLevel(message.level),
+            );
+            return;
+          }
+          case "pick_command":
+            // 选中的命令由会话写进草稿，再随会话事件广播给当前页面。
+            void dependencies.pickCommand();
+            return;
+          // 工作台入口由宿主绑定处理，纯桥接不参与。
+          case "stop":
+          case "new_session":
+          case "pick_session":
+          case "rename_session":
+          case "attach_selection":
+          case "open_pi_terminal":
+          case "dialog":
+            return;
+        }
+      };
+
+      const dispose = () => {
+        if (!alive) return;
+        alive = false;
+        unsubscribe?.();
+        unsubscribe = undefined;
+      };
+
+      return {
+        receive(message: WebviewToHost) {
+          if (!alive) return;
+          dispatch(message);
+        },
+        dispose,
+      };
+    },
+  };
+}
+
+/** 宿主需要的工作台能力；测试可以换成替身。 */
+export interface ChatHostWorkbench {
+  showInputBox(options: { prompt: string; value?: string }): Promise<string | undefined>;
+  showQuickPick(
+    items: Array<Record<string, unknown>>,
+    options: { placeHolder: string; matchOnDescription?: boolean },
+  ): Promise<Record<string, unknown> | undefined>;
+  showInformationMessage(message: string): void;
+}
+
+export interface ChatHostDependencies extends ChatHostWorkbench {
+  session: ChatSession;
+  /** 读取当前编辑器选区；没有可用选区时返回 undefined。 */
+  attachSelection(): string | undefined;
+  openPiTerminal(): void;
+}
+
+function isModel(value: unknown): value is SidebarModel {
+  if (!value || typeof value !== "object") return false;
+  const model = value as SidebarModel;
+  return typeof model.provider === "string" && typeof model.id === "string";
+}
+
+function isRequestId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+/** 组装宿主：页面动作先校验字段，再交给会话或工作台。 */
+export function createChatHost(dependencies: ChatHostDependencies) {
+  const { session } = dependencies;
+  return {
+    /** 为一次页面加载建立绑定。 */
+    bind(post: (message: HostToWebview) => void): ChatBridgeBinding {
+      let alive = true;
+      let ready = false;
+      let unsubscribe: (() => void) | undefined;
+      const send = (message: HostToWebview) => {
+        if (alive) post(message);
+      };
+      const originSession = () => session.getSnapshot().status.session?.id ?? "";
+
+      const settings = (requestId: string, run: () => Promise<SidebarSettingsCandidates>) => {
+        run().then(
+          (candidates) =>
+            send({
+              type: "settings_result",
+              requestId,
+              sessionId: originSession(),
+              ok: true,
+              candidates,
+            }),
+          (error: unknown) =>
+            send({
+              type: "settings_result",
+              requestId,
+              sessionId: originSession(),
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        );
+      };
+
+      const attachSelection = () => {
+        const text = dependencies.attachSelection();
+        if (text) send({ type: "draft", text, append: true });
+      };
+
+      const dispatch = (message: WebviewToHost) => {
+        switch (message.type) {
+          case "ready":
+            if (ready) {
+              // React 严格模式会重建通道；重复 ready 补一份当前快照即可。
+              send({ type: "snapshot", ...session.getSnapshot() });
+              return;
+            }
+            ready = true;
+            send({ type: "snapshot", ...session.getSnapshot() });
+            unsubscribe = session.subscribe((update) => send(update as HostToWebview));
+            // 已有连接时 connect 会直接返回，这里补一次状态确保页面拿到最新可用性。
+            void session
+              .connect()
+              .then(() => send({ type: "status", status: session.getSnapshot().status }));
+            return;
+          case "prompt":
+            if (!isRequestId(message.requestId) || typeof message.text !== "string") return;
+            void session
+              .submitPrompt(message.text)
+              .then((accepted) =>
+                send({ type: "prompt_result", requestId: message.requestId, accepted }),
+              );
+            return;
+          case "read_settings":
+            if (!isRequestId(message.requestId)) return;
+            settings(message.requestId, () => session.readSettings());
+            return;
+          case "set_model":
+            if (!isRequestId(message.requestId) || !isModel(message.model)) return;
+            settings(message.requestId, () => session.setModel(message.model));
+            return;
+          case "set_thinking_level":
+            if (!isRequestId(message.requestId) || typeof message.level !== "string") return;
+            settings(message.requestId, () => session.setThinkingLevel(message.level));
+            return;
+          case "dialog":
+            if (typeof message.id !== "string") return;
+            session.answerDialog(message.id, message.value ?? null);
+            return;
+          case "attach_selection":
+            attachSelection();
+            return;
+          case "rename_session":
+            void session.renameSession((current) =>
+              dependencies.showInputBox({ prompt: "会话名称", value: current ?? "" }),
+            );
+            return;
+          case "pick_command":
+            void session.pickCommand(async (commands) => {
+              const items = commands.map((command) => ({
+                label: command.name,
+                description: command.description,
+                detail: commandScopeText[command.sourceInfo.scope],
+                command,
+              }));
+              const chosen = await dependencies.showQuickPick(items, {
+                placeHolder: "选择 Pi 的扩展命令",
+                matchOnDescription: true,
+              });
+              return chosen?.command as AgentCommand | undefined;
+            });
+            return;
+          case "pick_session":
+            void session.pickSession(async (sessions) => {
+              if (!sessions.length) {
+                dependencies.showInformationMessage("还没有可恢复的 Pi 会话。");
+                return undefined;
+              }
+              const items = sessions.map((item) => ({
+                label: item.name || item.firstMessage || "未命名会话",
+                description: item.name ? item.firstMessage : undefined,
+                detail: `${item.id} · ${new Date(item.modified).toLocaleString()}`,
+                session: item,
+              }));
+              const chosen = await dependencies.showQuickPick(items, {
+                placeHolder: "选择 Pi 会话",
+                matchOnDescription: true,
+              });
+              return chosen?.session as SessionSummary | undefined;
+            });
+            return;
+          case "new_session":
+            void session.newSession();
+            return;
+          case "stop":
+            void session.stop();
+            return;
+          case "open_pi_terminal":
+            void session.waitForExit().then(() => dependencies.openPiTerminal());
+            return;
+          case "connect":
+            void session.connect();
+            return;
+        }
+      };
+
+      const dispose = () => {
+        if (!alive) return;
+        alive = false;
+        unsubscribe?.();
+        unsubscribe = undefined;
+      };
+
+      return {
+        receive(message: WebviewToHost) {
+          if (alive) dispatch(message);
+        },
+        dispose,
+      };
+    },
+  };
+}

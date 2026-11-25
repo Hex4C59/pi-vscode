@@ -1,12 +1,14 @@
 # 功能地图
 
-每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/sidebar.test.ts` 和 `tests/e2e/session.test.ts`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
+每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/sidebar.test.ts`、`tests/e2e/session.test.ts`、`tests/e2e/sidebarDraft.test.ts` 和 `tests/e2e/sidebarSettings.test.ts`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
+
+侧栏现在是 React 页面：会话控件在顶部，`#settings-open` 打开设置页，模型与推理档位在设置页里选择。
 
 ## E2E-01 在辅助侧栏发送选区并修改文件
 
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
-| 按 Ctrl+Shift+P（macOS 为 Cmd+Shift+P），运行 `Pi: 打开侧栏` | Secondary Side Bar、Pi、模型控件 `#model` | Pi 位于辅助侧栏，模型显示 `e2e/fixture` |
+| 按 Ctrl+Shift+P（macOS 为 Cmd+Shift+P），运行 `Pi: 打开侧栏` | Secondary Side Bar、Pi、会话控件 `#session` | Pi 位于辅助侧栏，会话控件可用且带会话 ID |
 | 在资源管理器打开 `fixture.txt`，按 Ctrl+A 或 Cmd+A，点击「＋ 选区」 | 编辑器、`#attach`、`#prompt` | 草稿含 `fixture.txt:1-1` 和选中的文本 |
 | 输入 `E2E 修改文件` 后按 Enter | `#prompt` | 实际模型请求含改动描述和选区 |
 | 展开 edit 工具记录 | `.tool summary`、完成标记 `[data-status="done"]` | 卡片显示完成和目标路径，磁盘文件变为 `edited through Pi` |
@@ -57,7 +59,7 @@
 
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
-| 点击模型控件，输入 `fixture-tool-model` | `#model`、Quick Pick 行 | 一条 `label: fixture-tool-model`、`description: fixture-ext`；选中后控件显示 `fixture-ext/fixture-tool-model` |
+| 打开 Settings，在模型下拉框选择扩展模型 | `#settings-open`、`#settings-model-select`、`#settings-model` | 候选里有 `fixture-ext/fixture-tool-model`；选中后确认值为 `fixture-ext/fixture-tool-model` |
 | 发送 `AC-05 调用扩展工具` | `#prompt`、`.tool`、`.entry.notice`、`.assistant` | 本地模型收到该提问；工具卡片为 `fixture_rpc_tool` 且完成，展开后输出 `AC-05 工具结果`；出现通知 `AC-05 钩子通知`；回复为 `AC-05 固定回复` |
 
 ## AC-06 命令失败后继续提问
@@ -118,3 +120,21 @@
 | --- | --- | --- |
 | 记下会话文件路径，删除该文件后重载窗口 | `#session`、`.entry.notice` | 侧栏接续最近的可读会话，出现「原会话文件不可用」的说明；会话 ID 与 Pi 的 `get_state` 一致 |
 | 继续发送提问 | `#prompt` | 内容写入新会话文件，工作台没有新增未处理异常通知 |
+
+## E2E-12 设置模型与推理档位
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 连接后打开 Settings | `#settings-open`、`#settings`、`#settings-model-select` | 候选含当前 Pi 可用模型；确认值是 Pi 报告的模型与档位 |
+| 选择扩展注册的推理模型 | `#settings-model-select`、`#settings-model`、`#settings-thinking-select` | 确认值变为该模型，档位候选换成它的集合，扩展记录里的 Pi 状态一致 |
+| 选择 `high` | `#settings-thinking-select`、`#settings-thinking-level` | 页面与扩展记录都为 `high`；会话文件里的 `model_change`、`thinking_level_change` 一致 |
+| 收起再打开侧栏 | `#session`、`#settings-model`、`#settings-thinking-level` | 页面重建后仍是同一会话与同一档位 |
+| 新建会话并从选择器切回 | `#new-session`、`#session` | 候选随会话刷新，切回后恢复该会话的档位 |
+
+## E2E-13 提交后编辑草稿
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 提交会等待选择提示的扩展命令 | `#command`、`#prompt` | Pi 正在等待提示回答，提问回执尚未返回 |
+| 提示期间改草稿再改回原文 | `#prompt` | 版本推进，文本回到提交值 |
+| 回答提示 | `#dialog-fields button`、`#prompt` | 命令完成、提示关闭；草稿仍保留提交原文，不被接受回执清空 |

@@ -4,9 +4,7 @@ import { until, type Cdp } from "./cdp";
 const secondary = ".part.auxiliarybar";
 const quickInput = ".quick-input-widget";
 const terminalRows = ".xterm-screen .xterm-rows";
-const notificationCenter = ".notifications-center";
-const notificationItem = `${notificationCenter} .notification-list-item`;
-const expandIcon = ".action-label.codicon-notifications-expand";
+const notificationToast = ".notification-toast";
 const modifier = process.platform === "darwin" ? 4 : 2;
 
 /** Quick Pick 一行里的三个展示字段，来源 detail 在第二行。 */
@@ -16,11 +14,9 @@ export type QuickPickItem = {
   detail: string;
 };
 
-/** 通知中心一条通知的级别、来源和文本。 */
+/** 工作台弹出的一条通知的级别和文本。 */
 export type WorkbenchNotification = {
   severity: "info" | "warning" | "error";
-  /** 展开后才有的来源名称，比如 Pi 或 Extension Host。 */
-  source: string;
   message: string;
 };
 
@@ -34,18 +30,6 @@ export type SessionView = {
 /** 侧栏发出的提问结果，用来确认下一条提问已被接受。 */
 export type PromptResult = { accepted: boolean };
 
-// 同一条通知可能出现多次，按级别、来源和文本归并后再算新增条数。
-function countNotifications(list: WorkbenchNotification[]) {
-  const counts = new Map<string, { notification: WorkbenchNotification; count: number }>();
-  for (const notification of list) {
-    const key = JSON.stringify([notification.severity, notification.source, notification.message]);
-    const seen = counts.get(key);
-    if (seen) seen.count += 1;
-    else counts.set(key, { notification, count: 1 });
-  }
-  return counts;
-}
-
 export function workbench(cdp: Cdp, page: string) {
   let pane: { sessionId: string } | undefined;
   const main = <T>(expression: string) => cdp.read<T>(page, expression);
@@ -53,6 +37,7 @@ export function workbench(cdp: Cdp, page: string) {
     if (!pane) throw new Error("侧栏尚未附着");
     return pane.sessionId;
   };
+  // Webview 在新版 VS Code 里是独立 target；旧嵌入式结构仍回退到 #active-frame。
   const view = <T>(expression: string) =>
     cdp.read<T>(
       paneSession(),
@@ -85,6 +70,25 @@ export function workbench(cdp: Cdp, page: string) {
     await chooseQuickPick(text);
   }
 
+  // 机器慢时命令面板可能还没列出命令，点击也可能落在列表重排前的行上。
+  // 没出现预期结果就重开面板再来一次，只对要等可见结果的命令用。
+  async function runCommand(
+    text: string,
+    query: string,
+    result: { label: string; read: () => Promise<boolean> },
+  ) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await quickPick(text, query);
+        await until(result.label, result.read);
+        return;
+      } catch (error) {
+        if (attempt === 2) throw error;
+        await key("Escape", "Escape", 27);
+      }
+    }
+  }
+
   async function openQuickPick(query: string) {
     await until("工作台就绪", () => main(`!!document.querySelector('.monaco-workbench')`));
     const editor = await main<{ x: number; y: number }>(`(() => {
@@ -114,6 +118,19 @@ export function workbench(cdp: Cdp, page: string) {
     await mouse(command.x, command.y);
   }
 
+  /** 页面被销毁重建后，旧 CDP 会话读不到新文档，需要重新附着。 */
+  async function reattachPane() {
+    if (pane)
+      await cdp
+        .command("Target.detachFromTarget", { sessionId: pane.sessionId })
+        .catch(() => undefined);
+    pane = await cdp.attach(
+      "Pi Webview",
+      (target) =>
+        target.url.includes("vscode-webview") && target.url.includes("extensionId=local.pi-vscode"),
+    );
+  }
+
   /** 打开并连接侧栏页面，供模型尚未就绪时检查启动状态。 */
   async function showSidebar() {
     const visible = () =>
@@ -122,13 +139,13 @@ export function workbench(cdp: Cdp, page: string) {
         return Boolean(bar?.checkVisibility() && bar.innerText.split('\\n').some(line => line.trim().toLowerCase() === 'pi'));
       })()`);
     // 窗口重载后侧栏可能已经恢复，命令面板此时不一定会打开。
-    if (!(await visible())) await quickPick("Pi: 打开侧栏");
+    if (!(await visible()))
+      await runCommand("Pi: 打开侧栏", "Pi: 打开侧栏", {
+        label: "Pi 位于辅助侧栏",
+        read: visible,
+      });
     await until("Pi 位于辅助侧栏", visible);
-    pane = await cdp.attach(
-      "Pi Webview",
-      (target) =>
-        target.url.includes("vscode-webview") && target.url.includes("extensionId=local.pi-vscode"),
-    );
+    await reattachPane();
   }
 
   /** 重新附着工作台，供窗口重载后继续读页面。 */
@@ -205,13 +222,52 @@ export function workbench(cdp: Cdp, page: string) {
     await key("Escape", "Escape", 27);
   }
 
-  /** 等待侧栏显示指定模型且控件可操作。 */
-  async function waitForModel(model = "e2e/fixture") {
-    await until(`Pi 模型 ${model} 已就绪`, () =>
-      view(
-        `d.querySelector('#model')?.textContent === ${JSON.stringify(model)} && !d.querySelector('#model').disabled`,
-      ),
+  /** 等待侧栏连接完成：会话控件可用且还没有待答提示。 */
+  async function waitForModel() {
+    await until(
+      "Pi 会话已就绪",
+      () =>
+        view(
+          `!!d.querySelector('#new-session') && !d.querySelector('#new-session').disabled && !!d.querySelector('#session')?.dataset.sessionId`,
+        ),
+      20_000,
     );
+  }
+
+  /** 在侧栏里点一个目前可见的控件。 */
+  async function locateClick(selector: string) {
+    const location = await locate(selector);
+    await mouse(location.x, location.y, paneSession());
+  }
+
+  /** 打开 Settings 并等候选加载完成。 */
+  async function openSettings() {
+    await locateClick("#settings-open");
+    await until("设置页显示模型候选", () =>
+      view(`!!d.querySelector('#settings-model-select option') &&
+        !d.querySelector('#settings-loading')?.checkVisibility()`),
+    );
+  }
+
+  /** 从 Settings 选择模型并等 Pi 确认值更新。 */
+  async function selectModel(model = "e2e/fixture") {
+    await openSettings();
+    const [provider, ...rest] = model.split("/");
+    await view(
+      `(() => { const el = d.querySelector('#settings-model-select');
+        el.value = ${JSON.stringify(JSON.stringify({ provider, id: rest.join("/") }))};
+        el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`,
+    );
+    await until(`设置页显示 ${model}`, () =>
+      view(`d.querySelector('#settings-model')?.dataset.provider === ${JSON.stringify(provider)} &&
+        d.querySelector('#settings-model')?.dataset.modelId === ${JSON.stringify(rest.join("/"))}`),
+    );
+  }
+
+  /** 返回对话页。 */
+  async function backToChat() {
+    await locateClick("#settings-back");
+    await until("回到对话页", () => view(`!d.querySelector('#settings')?.checkVisibility()`));
   }
 
   /** 选择框是否已经打开，用来确认侧栏按钮把选择器弹了出来。 */
@@ -264,66 +320,48 @@ export function workbench(cdp: Cdp, page: string) {
     );
   }
 
-  // 展开后才写出来源，展开一条就换成收起按钮，所以每次只能点一个。
-  async function expandNotifications() {
-    const collapsed = () =>
-      main<number>(`document.querySelectorAll('${notificationItem}:not(.expanded)').length`);
-    for (let left = await collapsed(); left > 0; left = await collapsed()) {
-      const button = await main<{ x: number; y: number }>(`(() => {
-        const item = document.querySelector('${notificationItem}:not(.expanded)');
-        const btn = item.querySelector('.notification-list-item-toolbar-container ${expandIcon}')?.parentElement;
-        const box = btn.getBoundingClientRect();
-        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      })()`);
-      await mouse(button.x, button.y);
-      await until("通知展开", async () => (await collapsed()) < left);
-    }
-  }
-
-  /** 打开通知中心，读取每条通知的级别、来源和文本后收起。 */
-  async function readNotifications() {
-    const visible = () =>
-      main<boolean>(`document.querySelector('${notificationCenter}')?.checkVisibility() ?? false`);
-    if (!(await visible())) {
-      await quickPick("Notifications: Show Notifications");
-      await until("通知中心打开", visible);
-    }
-    await expandNotifications();
-    const listed = await main<
-      WorkbenchNotification[]
-    >(`[...document.querySelectorAll('${notificationItem}')]
-      .filter(item => item.checkVisibility())
-      .map(item => {
-        const icon = item.querySelector('.notification-list-item-icon')?.className ?? '';
-        const source = item.querySelector('.notification-list-item-source')?.textContent?.trim() ?? '';
-        return {
+  /**
+   * 开始记录工作台通知，返回停止记录的函数。
+   * 通知弹出后过一会儿就消失，通知中心空了也会自动收起，
+   * 所以边弹出边记，不靠事后比较通知中心。
+   */
+  async function recordNotifications() {
+    await main(`(() => {
+      const page = document.defaultView;
+      page.piNotifications = [];
+      page.piNotificationSeen = new WeakSet();
+      const record = (toast) => {
+        if (page.piNotificationSeen.has(toast)) return;
+        page.piNotificationSeen.add(toast);
+        const icon = toast.querySelector('.notification-list-item-icon')?.className ?? '';
+        page.piNotifications.push({
           severity: icon.includes('codicon-error') ? 'error'
             : icon.includes('codicon-warning') ? 'warning'
             : 'info',
-          source: source.replace(/^[^:]*:\\s*/, ''),
-          message: item.querySelector('.notification-list-item-message')?.textContent?.trim() ?? '',
-        };
-      })`);
-    await quickPick("Notifications: Hide Notifications");
-    await until("通知中心收起", async () => !(await visible()));
-    return listed;
-  }
-
-  /**
-   * 开始记录工作台通知，返回停止记录的函数。
-   * 通知中心保留未清除的通知，所以只需比较开始和结束两次列出的差值，中间不用轮询。
-   * 已知限制：VSCode 把级别、来源、文本都相同的通知归并成一条，重复的同一句看不出来。
-   */
-  async function recordNotifications() {
-    const before = countNotifications(await readNotifications());
+          message: toast.querySelector('.notification-list-item-message')?.textContent?.trim() ?? '',
+        });
+      };
+      const observer = new MutationObserver((mutations) => {
+        for (const mutation of mutations)
+          for (const node of mutation.addedNodes) {
+            if (!(node instanceof HTMLElement)) continue;
+            if (node.matches('${notificationToast}')) record(node);
+            for (const toast of node.querySelectorAll('${notificationToast}')) record(toast);
+          }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      page.piNotificationObserver = observer;
+      return true;
+    })()`);
     return {
-      /** 结束记录，返回这段时间新增的每一条通知。 */
-      async stop() {
-        const after = countNotifications(await readNotifications());
-        return [...after].flatMap(([key, { notification, count }]) =>
-          Array.from({ length: count - (before.get(key)?.count ?? 0) }, () => notification),
-        );
-      },
+      /** 停止记录，返回这段时间弹出的每一条通知。 */
+      stop: () =>
+        main<WorkbenchNotification[]>(`(() => {
+          const page = document.defaultView;
+          page.piNotificationObserver?.disconnect();
+          page.piNotificationObserver = undefined;
+          return page.piNotifications ?? [];
+        })()`),
     };
   }
 
@@ -353,12 +391,14 @@ export function workbench(cdp: Cdp, page: string) {
     view,
     showSidebar,
     waitForModel,
+    openSettings,
+    selectModel,
+    backToChat,
     quickPickOpen,
     filterQuickPick,
     quickPickItems,
     selectQuickPick,
     openQuickPick,
-    readNotifications,
     recordNotifications,
     watchPromptResults,
     lastPromptResult,
@@ -371,6 +411,11 @@ export function workbench(cdp: Cdp, page: string) {
     async openSidebar() {
       await showSidebar();
       await waitForModel();
+      await watchPromptResults();
+    },
+    /** 只附着侧栏、不等待连接；用于页面重开后再单独等快照的场景。 */
+    async attachSidebar() {
+      await showSidebar();
       await watchPromptResults();
     },
     /** 读取集成终端当前显示的提示和输出。 */
@@ -391,10 +436,17 @@ export function workbench(cdp: Cdp, page: string) {
       await key("Enter", "Enter", 13);
     },
     async hideSidebar() {
+      // 收起会销毁 Webview 文档，旧 CDP 会话随之失效，下次读取前要重新附着。
       await quickPick("View: Toggle Secondary Side Bar Visibility");
       await until("辅助侧栏已经收起", () =>
         main(`!document.querySelector('${secondary}')?.checkVisibility()`),
       );
+      if (pane) {
+        await cdp
+          .command("Target.detachFromTarget", { sessionId: pane.sessionId })
+          .catch(() => undefined);
+        pane = undefined;
+      }
     },
     async selectFixture() {
       const row = await until("资源管理器中的 fixture.txt", () =>
@@ -430,8 +482,30 @@ export function workbench(cdp: Cdp, page: string) {
       await mouse(location.x, location.y, paneSession());
       await mouse(location.x, location.y, paneSession());
     },
+    /** 用全选和输入事件替换草稿，并等到页面显示目标文本。 */
+    async replaceDraft(text: string) {
+      const location = await locate("#prompt");
+      await mouse(location.x, location.y, paneSession());
+      await key("a", "KeyA", 65, modifier, paneSession());
+      if (text) await cdp.command("Input.insertText", { text }, paneSession());
+      else await key("Backspace", "Backspace", 8, 0, paneSession());
+      await until("草稿显示替换后的文本", async () => {
+        return (await view<string>(`d.querySelector('#prompt')?.value ?? ''`)) === text;
+      });
+    },
     async type(text: string) {
       await cdp.command("Input.insertText", { text }, paneSession());
+    },
+    /** 选择 Webview 原生下拉框的选项并等待 change 事件处理完。 */
+    async selectOption(selector: string, value: string) {
+      await until("下拉框出现且可操作", () =>
+        view<boolean>(
+          `(() => { const el = d.querySelector(${JSON.stringify(selector)}); return !!el && el.checkVisibility() && !el.disabled; })()`,
+        ),
+      );
+      await view(
+        `(() => { const el = d.querySelector(${JSON.stringify(selector)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`,
+      );
     },
     endOfDraft: () => key("End", "End", 35, 2, paneSession()),
     enter: () => key("Enter", "Enter", 13, 0, paneSession()),

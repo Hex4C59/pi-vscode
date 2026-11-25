@@ -60,8 +60,7 @@ button.quiet:hover:not(:disabled) {
   padding: 6px 10px;
   border-bottom: 1px solid var(--vscode-panel-border);
 }
-.workspace,
-.model {
+.workspace {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -94,7 +93,7 @@ button.session:hover:not(:disabled) {
   order: 2;
 }
 #session-name,
-.session-id {
+#session-id {
   max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
@@ -103,18 +102,13 @@ button.session:hover:not(:disabled) {
 #session-name {
   font-weight: 600;
 }
-.session-id {
+#session-id {
   color: var(--vscode-descriptionForeground);
   font-size: 0.85em;
 }
 .toolbar button,
 .actions button {
   flex-shrink: 0;
-}
-.actions .model {
-  flex-shrink: 1;
-  margin-right: auto;
-  min-width: 0;
 }
 #conversation {
   overflow: auto;
@@ -276,4 +270,45 @@ textarea {
 }
 #dialog-fields p {
   margin: 0 0 4px;
+}
+
+/* 设置页：在窄侧栏里保持单列，下拉框占满可用宽度。 */
+#settings {
+  overflow: auto;
+  padding: 0 0 12px;
+}
+.settings-body {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px 0;
+}
+.settings-body label {
+  display: grid;
+  gap: 4px;
+  color: var(--vscode-descriptionForeground);
+}
+.settings-body output {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+}
+#settings-loading {
+  color: var(--vscode-descriptionForeground);
+}
+#settings-model-select,
+#settings-thinking-select {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid var(--vscode-dropdown-border, transparent);
+  border-radius: 4px;
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+}
+@media (max-width: 320px) {
+  .toolbar,
+  .actions {
+    flex-wrap: wrap;
+  }
+  button.session {
+    max-width: 100%;
+  }
 }

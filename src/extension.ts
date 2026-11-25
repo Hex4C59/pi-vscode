@@ -1,7 +1,7 @@
 // 入口：组装 Pi 会话、侧栏和打开命令。
 import { existsSync } from "node:fs";
 import * as vscode from "vscode";
-import { PiChatViewProvider } from "./chatView";
+import { PiChatView as PiChatViewProvider } from "./host/vscode/chatView";
 import { createPiAgent } from "./host/pi/piAgent";
 import { createPiLauncher } from "./host/pi/piLauncher";
 import { createPiSessionHistory } from "./host/pi/piSessionHistory";
