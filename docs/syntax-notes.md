@@ -272,3 +272,11 @@ function deferred<T>() {
 **什么行为。** 页面发 `prompt { requestId, text }` 并记下提交时的草稿版本；宿主只向发起绑定回 `prompt_result { requestId, accepted }`。页面收到匹配的成功回执、且草稿版本没再变化时才清空草稿；失败或迟到的回执保留草稿。
 
 **对应代码。** 页面侧 `sidebarState.ts` 的 `submit` / `prompt_result` 分支，宿主侧 `chatBridge.ts` 的 `settings`/`submitPrompt` 回执投递，绑定销毁后不再投递。
+
+## VS Code 只读文档与 Diff
+
+**是什么。** `TextDocumentContentProvider` 为自定义 URI 提供只读文本，`vscode.diff` 用两个 URI 打开比较编辑器。
+
+**什么行为。** VS Code 按 URI 请求文本。写入审批用同一请求 ID 标记原文和拟写文本，下一次审批有新的 ID 和一对新文档。编辑器按可用宽度选择并排或内联显示。
+
+**对应代码。** `src/host/vscode/changePreview.ts` 注册提供器。从 Webview 收到 `open_write_preview` 后，`src/host/vscode/chatBridge.ts` 只为当前待答项打开比较。

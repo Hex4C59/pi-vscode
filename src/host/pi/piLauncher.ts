@@ -9,6 +9,7 @@ export interface PiLaunch {
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
+  requiresWriteApproval?: boolean;
 }
 
 function resolveNode(env: NodeJS.ProcessEnv): string {
@@ -65,13 +66,15 @@ export function createPiLauncher(extensionPath: string, cwd: string): PiLauncher
   const env = { ...process.env };
   const nodePath = resolveNode(env);
   const cliPath = resolvePiCli(extensionPath);
+  const writeApproval = resolve(extensionPath, "out", "writeApproval.js");
   return (mode: "rpc" | "tui", target?: SessionTarget) => ({
     nodePath,
     args:
       mode === "rpc"
-        ? [cliPath, "--mode", "rpc", ...sessionArgs(target)]
+        ? [cliPath, "--mode", "rpc", ...sessionArgs(target), "--extension", writeApproval]
         : [cliPath, "--no-session"],
     cwd,
     env: { ...env },
+    requiresWriteApproval: mode === "rpc",
   });
 }

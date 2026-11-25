@@ -1,6 +1,6 @@
 # 功能地图
 
-每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/sidebar.test.ts`、`tests/e2e/session.test.ts`、`tests/e2e/sidebarDraft.test.ts` 和 `tests/e2e/sidebarSettings.test.ts`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
+每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/sidebar.test.ts`、`tests/e2e/session.test.ts`、`tests/e2e/sidebarDraft.test.ts`、`tests/e2e/sidebarSettings.test.ts` 和 `tests/e2e/writeApproval.test.ts`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
 
 侧栏现在是 React 页面：会话控件在顶部，`#settings-open` 打开设置页，模型与推理档位在设置页里选择。
 
@@ -11,6 +11,7 @@
 | 按 Ctrl+Shift+P（macOS 为 Cmd+Shift+P），运行 `Pi: 打开侧栏` | Secondary Side Bar、Pi、会话控件 `#session` | Pi 位于辅助侧栏，会话控件可用且带会话 ID |
 | 在资源管理器打开 `fixture.txt`，按 Ctrl+A 或 Cmd+A，点击「＋ 选区」 | 编辑器、`#attach`、`#prompt` | 草稿含 `fixture.txt:1-1` 和选中的文本 |
 | 输入 `E2E 修改文件` 后按 Enter | `#prompt` | 实际模型请求含改动描述和选区 |
+| 选择「查看 Diff」，审阅后点击「允许」 | `#interaction`、`#write-preview`、只读 Diff、`#write-allow` | Pi 的 `edit` 等待审批。Diff 展示原文与拟写文本，磁盘文件在允许前保持原文 |
 | 展开 edit 工具记录 | `.tool summary`、完成标记 `[data-status="done"]` | 卡片显示完成和目标路径，磁盘文件变为 `edited through Pi` |
 | 等待回复 | `.assistant`、`#prompt` | 显示加粗文本和代码块，草稿清空，远程图片不渲染 |
 
@@ -138,3 +139,26 @@
 | 提交会等待选择提示的扩展命令 | `#command`、`#prompt` | Pi 正在等待提示回答，提问回执尚未返回 |
 | 提示期间改草稿再改回原文 | `#prompt` | 版本推进，文本回到提交值 |
 | 回答提示 | `#dialog-fields button`、`#prompt` | 命令完成、提示关闭；草稿仍保留提交原文，不被接受回执清空 |
+
+## E2E-14 拒绝覆盖和新建，批准后创建文件
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 发起覆盖并打开 Diff，点击「拒绝」 | `#write-preview`、`#write-deny` | Diff 显示原文与拟写文本。原文件保留，工具结果显示拒绝原因 |
+| 发起新建并拒绝 | 审批卡，Diff 的原文为空 | 目标与父目录保持不存在 |
+| 再发起新建并允许 | `#write-allow` | Pi 创建文件，实际内容与预览一致 |
+
+## E2E-15 重开后恢复审批，文件变化后重新确认
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| `edit` 等待时收起再打开侧栏 | `#interaction[data-approval-id]` | 同一请求仍可打开 Diff |
+| 在磁盘改动原文件，然后批准原预览 | `#write-allow`、新的 `data-approval-id` | 保留外部改动，显示「文件已变化」和更新后的 Diff，第二次批准才写入 |
+| 删除 `edit` 要匹配的原文，再批准原预览 | 工具卡失败标记 | Pi 报告匹配失败，磁盘保留外部改动 |
+
+## E2E-16 停止等待审批的轮次
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 审批等待时点击「停止」 | `#stop`、`#interaction` | 关闭审批并提示已停止，磁盘内容保持原样 |
+| 发出下一条提问 | `#prompt`、`.assistant` | Pi 回复新提问 |

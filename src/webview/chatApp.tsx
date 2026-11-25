@@ -165,6 +165,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           <TranscriptView entries={state.entries} />
           <DialogView
             dialog={dialog}
+            onOpenWritePreview={(id) => send({ type: "open_write_preview", id })}
             onAnswer={(value) =>
               dialog ? send({ type: "dialog", id: dialog.id, value }) : undefined
             }

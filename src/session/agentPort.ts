@@ -59,8 +59,19 @@ export interface AgentCommand {
 /** 提问的接受结果，轮次是否结束由事件单独报告。 */
 export type PromptDisposition = "handled" | "started" | "queued";
 
+/** 某次文件审批显示的原文和拟写内容；新文件没有原文。 */
+export interface AgentWritePreview {
+  callId: string;
+  tool: "edit" | "write";
+  path: string;
+  before: string | null;
+  after: string;
+  refreshed: boolean;
+}
+
 /** 会话消费的扩展界面请求，只有对话框需要应答。 */
 export type AgentUiRequest = { id: string } & (
+  | { method: "write_approval"; preview: AgentWritePreview }
   | { method: "select"; title: string; options: string[] }
   | { method: "confirm"; title: string; message: string }
   | { method: "input"; title: string; placeholder?: string }

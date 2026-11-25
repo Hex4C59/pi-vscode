@@ -23,9 +23,16 @@ const webview = {
   outfile: "out/chat.js",
 };
 
+const writeApproval = {
+  ...host,
+  entryPoints: ["src/host/pi/writeApproval.ts"],
+  outfile: "out/writeApproval.js",
+};
+const builds = [host, webview, writeApproval];
+
 if (process.argv.includes("--watch")) {
-  const contexts = await Promise.all([esbuild.context(host), esbuild.context(webview)]);
+  const contexts = await Promise.all(builds.map((options) => esbuild.context(options)));
   await Promise.all(contexts.map((ctx) => ctx.watch()));
 } else {
-  await Promise.all([esbuild.build(host), esbuild.build(webview)]);
+  await Promise.all(builds.map((options) => esbuild.build(options)));
 }

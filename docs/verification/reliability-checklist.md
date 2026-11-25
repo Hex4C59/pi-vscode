@@ -13,6 +13,7 @@
 | R-07 扩展命令、待答提示和错误 | `src/session/chatSession.ts` 的 `pickCommand`、待答表或 `extension_error`，`src/host/vscode/chatBridge.ts` 的命令选择器，`src/webview/dialogView.tsx` 的待答区，`src/contracts/sidebar.ts` 的对应动作 | 跑 `AC-01`、`AC-02`、`AC-06`，并确认 `T036`、`T037` 仍通过。项目命令随 Pi 的项目信任出现或消失；同一条提示重复提交只写一帧、只出一条结果；失败命令显示带来源的错误，之后仍能提问。 | `tests/e2e/sidebar.test.ts` 的 `AC-01`～`AC-06` 与两次红灯修正 |
 | R-09 模型与推理档位 | `src/session/chatSession.ts` 的设置方法、`src/host/pi/piAgent.ts` 的档位映射、`src/webview/settingsView.tsx`、`src/webview/sidebarState.ts` 的候选匹配 | 跑 `SETTINGS-01`、`SIDEBAR-P01`、`E2E-12`。候选来自当前连接，未知模型或档位不写 Pi；忙时拒绝第二次设置；失败保留确认值；换模型后以 Pi 的 `get_state` 为准；旧会话回执不改当前候选。 | `tests/integration/chatSession.test.ts` 与 `tests/property/sidebarState.test.ts` |
 | R-08 会话目标与切换 | `src/host/pi/piLauncher.ts` 的启动参数、`src/extension.ts` 的 `workspaceState`、`src/session/chatSession.ts` 的新建/切换/改名/命令后刷新、`src/host/vscode/chatBridge.ts` 的会话选择器、`src/webview/sessionPicker.tsx` 的会话与改名按钮 | 跑 `LAUNCH-01/02`、`HISTORY-01`、`SESSION-03`～`SESSION-06`、`SESSION-P01`、`E2E-05`、`E2E-06`、`E2E-07`、`E2E-08`、`E2E-09`、`E2E-11`。启动目标按文件、ID、接续三种生成；新建后旧会话仍可恢复；切换后只显示目标历史并写入目标文件；取消切换保留当前会话；改名同步标题、选择器和 `session_info`；扩展命令在 `handled` 后才跟随切换。 | `tests/e2e/session.test.ts` 与 `tests/integration/chatSession.test.ts` |
+| R-10 写入审批 | `src/host/pi/writeApproval*.ts`、`src/host/vscode/changePreview.ts`，或会话与侧栏的审批动作和状态 | 跑 `APPROVAL-P01`、`E2E-01`、`E2E-14/15/16`。只有当前有效请求可打开 Diff 并应答一次。拒绝、停止或外部改动需要保留实际文件，只有当前预览获准才写入。用干净 VSIX 验证 `E2E-01/14`。 | [004 验收契约](../increments/004-write-approval/spec.md) |
 
 选择示例。修改 `src/host/pi/piRpc.ts` 的分帧实现时选 R-02。修改 `src/webview/sidebarState.ts` 的草稿恢复时选 R-04，修改 Markdown 则选 R-06。修改 `package.json` 的侧栏注册或打包脚本时选 R-01。修改会话启动参数、`workspaceState` 或切换流程时选 R-08。
 
@@ -33,3 +34,4 @@
 | R-03 正常回复的发送状态 | 生成符合协议的提问接受、`agent_end`、`agent_settled` 与再次发送尝试的顺序。 | 正常回复在 `agent_settled` 前拒绝再次发送，结束后恢复可发送。通过公开状态和 `prompt_result` 验证。 |
 | R-07 扩展提示的应答 | 生成 `select`、`confirm`、`input`、`editor` 四种提示和匹配答复，插入重复提交、未知 ID、快照重建、断开重连与非待答通知。 | 首次答复在命令结算前按原 ID 和对应字段写一次，重复与失效答复为零；断开后清空待答项，旧连接的结果不改新快照。 |
 | R-07 扩展错误的来源 | 生成 `extension_error` 的文本、来源文件和事件名，后接 `handled` 的提问确认。 | 错误条目含原文和来源，侧栏回到空闲，下一条普通提问仍被接受。 |
+| R-10 审批请求关联 | 生成合法的审批 ID、原文与拟写内容。重开页面并插入未知、重复或已结算 ID 的打开预览与应答动作。生成批准、拒绝、工具结束、停止和断开的顺序。 | 新页面恢复正在等待的请求。当前预览和原始 ID 一致。失效请求不能打开预览或发送应答。 |

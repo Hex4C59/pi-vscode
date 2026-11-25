@@ -4,11 +4,39 @@ import type { SidebarDialog } from "../contracts/sidebar";
 export type DialogViewProps = {
   dialog?: SidebarDialog;
   onAnswer(value: string | boolean | null): void;
+  onOpenWritePreview(id: string): void;
 };
 
-/** 四种 Pi 提示各自收集回答；取消统一送 null。 */
-export function DialogView({ dialog, onAnswer }: DialogViewProps) {
+/** 写入审批和 Pi 提示都通过原请求 ID 应答。 */
+export function DialogView({ dialog, onAnswer, onOpenWritePreview }: DialogViewProps) {
   if (!dialog) return null;
+  if (dialog.method === "write_approval") {
+    return (
+      <section
+        id="interaction"
+        className="interaction"
+        aria-label="写入审批"
+        data-approval-id={dialog.id}
+      >
+        <strong id="dialog-title">{dialog.title}</strong>
+        <div id="dialog-fields">
+          <p>
+            {dialog.tool} · {dialog.path}
+          </p>
+          {dialog.refreshed ? <p>文件已变化，请重新审阅。</p> : null}
+          <button id="write-preview" type="button" onClick={() => onOpenWritePreview(dialog.id)}>
+            查看 Diff
+          </button>
+          <button id="write-allow" type="button" onClick={() => onAnswer(true)}>
+            允许
+          </button>
+          <button id="write-deny" type="button" onClick={() => onAnswer(false)}>
+            拒绝
+          </button>
+        </div>
+      </section>
+    );
+  }
   return (
     <section id="interaction" className="interaction" aria-label="Pi 请求">
       <strong id="dialog-title">{dialog.title}</strong>

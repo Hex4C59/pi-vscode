@@ -20,6 +20,11 @@ import type {
 } from "../../session/agentPort";
 import type { PiLaunch } from "./piLauncher";
 import { PiRpc, type PiEvent } from "./piRpc";
+import {
+  parseWritePreview,
+  writeApprovalStatusKey,
+  writeApprovalTitle,
+} from "./writeApprovalProtocol";
 
 function modelInfo({ id, provider }: AgentModel): AgentModel {
   return { id, provider };
@@ -97,8 +102,12 @@ function uiRequest(request: RpcExtensionUIRequest): AgentUiRequest | undefined {
   switch (method) {
     case "select":
       return { id, method, title: request.title, options: request.options };
-    case "confirm":
-      return { id, method, title: request.title, message: request.message };
+    case "confirm": {
+      if (request.title !== writeApprovalTitle)
+        return { id, method, title: request.title, message: request.message };
+      const preview = parseWritePreview(request.message);
+      return preview && { id, method: "write_approval", preview };
+    }
     case "input":
       return { id, method, title: request.title, placeholder: request.placeholder };
     case "editor":
@@ -179,17 +188,32 @@ export function createPiAgent(launch: PiLaunch): AgentPort {
 class PiConnection implements AgentConnection {
   private readonly rpc: PiRpc;
   private startupUiMethods: Set<string> | undefined = new Set();
+  private writeApprovalReady = false;
 
   constructor(
-    launch: PiLaunch,
+    private readonly launch: PiLaunch,
     private readonly onEvent: (event: AgentEvent) => void,
   ) {
     this.rpc = new PiRpc(
       launch,
       (event) => {
-        if (event.type === "extension_ui_request") this.startupUiMethods?.add(event.method);
+        if (event.type === "extension_ui_request") {
+          if (event.method === "setStatus" && event.statusKey === writeApprovalStatusKey) {
+            this.writeApprovalReady = event.statusText === "ready";
+            return;
+          }
+          this.startupUiMethods?.add(event.method);
+        }
         const converted = agentEvent(event);
         if (converted) onEvent(converted);
+        else if (
+          event.type === "extension_ui_request" &&
+          event.method === "confirm" &&
+          event.title === writeApprovalTitle
+        ) {
+          // 预览无法显示时取消这次确认，避免 Pi 一直等待。
+          this.answerDialog(event.id, null);
+        }
       },
       (error) => {
         if (error.message.startsWith("Pi 进程退出（")) this.startupFailure("process_exit");
@@ -202,6 +226,8 @@ class PiConnection implements AgentConnection {
   async getState(): Promise<AgentState> {
     try {
       const { data } = await this.rpc.request({ type: "get_state" }, 30_000);
+      if (this.launch.requiresWriteApproval && !this.writeApprovalReady)
+        throw new Error("Pi 写入审批扩展未就绪，请检查扩展安装或构建结果。");
       return {
         ...(data.model ? { model: modelInfo(data.model) } : {}),
         thinkingLevel: data.thinkingLevel,

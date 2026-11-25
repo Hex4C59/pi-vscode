@@ -6,7 +6,7 @@ import type {
   SidebarSnapshot,
   WebviewToHost,
 } from "../../contracts/sidebar";
-import type { AgentCommand } from "../../session/agentPort";
+import type { AgentCommand, AgentWritePreview } from "../../session/agentPort";
 import type { ChatSession } from "../../session/chatSession";
 import type { SessionSummary } from "../../session/sessionHistory";
 
@@ -123,6 +123,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "rename_session":
           case "attach_selection":
           case "open_pi_terminal":
+          case "open_write_preview":
           case "dialog":
             return;
         }
@@ -161,6 +162,7 @@ export interface ChatHostDependencies extends ChatHostWorkbench {
   /** 读取当前编辑器选区；没有可用选区时返回 undefined。 */
   attachSelection(): string | undefined;
   openPiTerminal(): void;
+  openWritePreview(id: string, preview: AgentWritePreview): Promise<void>;
 }
 
 function isModel(value: unknown): value is SidebarModel {
@@ -253,6 +255,17 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             if (typeof message.id !== "string") return;
             session.answerDialog(message.id, message.value ?? null);
             return;
+          case "open_write_preview": {
+            if (typeof message.id !== "string") return;
+            const preview = session.getWritePreview(message.id);
+            if (preview) {
+              void dependencies.openWritePreview(message.id, preview).catch((error: unknown) => {
+                if (alive)
+                  dependencies.showInformationMessage(`无法打开写入预览：${String(error)}`);
+              });
+            }
+            return;
+          }
           case "attach_selection":
             attachSelection();
             return;

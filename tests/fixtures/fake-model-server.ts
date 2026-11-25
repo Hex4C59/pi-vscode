@@ -5,6 +5,7 @@ import { toolModel, toolName, toolPrompt, toolReplyText } from "./pi-extension-r
 
 export const originalText = "hello from workspace";
 export const editedText = "edited through Pi";
+export const writtenText = "written through Pi";
 export const finalText = "Pi verified";
 export const slowText = "正在流式输出";
 
@@ -65,19 +66,30 @@ export async function startFakeModel() {
       });
       return;
     }
-    if (
-      last.role === "user" &&
-      text.includes("E2E 修改文件") &&
-      process.env.PI_E2E_INJECT_FAILURE !== "1"
-    ) {
-      const args = { path: "fixture.txt", edits: [{ oldText: originalText, newText: editedText }] };
+    const edit = {
+      name: "edit",
+      args: { path: "fixture.txt", edits: [{ oldText: originalText, newText: editedText }] },
+    };
+    const write = {
+      name: "write",
+      args: {
+        path: text.includes("覆盖") ? "fixture.txt" : "created/result.txt",
+        content: `${writtenText}\n`,
+      },
+    };
+    const fileTool = text.includes("E2E 修改文件")
+      ? edit
+      : text.includes("E2E 写入文件")
+        ? write
+        : undefined;
+    if (last.role === "user" && fileTool && process.env.PI_E2E_INJECT_FAILURE !== "1") {
       send({
         tool_calls: [
           {
             index: 0,
-            id: "call_edit",
+            id: `call_${fileTool.name}_${requests.length}`,
             type: "function",
-            function: { name: "edit", arguments: JSON.stringify(args) },
+            function: { name: fileTool.name, arguments: JSON.stringify(fileTool.args) },
           },
         ],
       });

@@ -8,6 +8,7 @@
 body {
   display: grid;
   /* 头部、记录、请求、启动诊断、输入区。诊断默认 hidden，不占行高。 */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto auto auto;
   height: 100vh;
   margin: 0;

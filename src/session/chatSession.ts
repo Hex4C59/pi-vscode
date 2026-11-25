@@ -7,12 +7,16 @@ import type {
   AgentPort,
   AgentStartupFailure,
   AgentUiRequest,
+  AgentWritePreview,
   PromptDisposition,
 } from "./agentPort";
 import type { SessionHistory, SessionSummary, SessionTarget } from "./sessionHistory";
 import { Transcript, type TranscriptEntry } from "./transcript";
 
+type WriteApproval = Extract<AgentUiRequest, { method: "write_approval" }>;
+
 export type SessionDialog = { id: string; title: string } & (
+  | ({ method: "write_approval" } & Pick<AgentWritePreview, "tool" | "path" | "refreshed">)
   | { method: "select"; options: string[] }
   | { method: "confirm"; message: string }
   | { method: "input"; placeholder?: string }
@@ -80,7 +84,7 @@ export class ChatSession {
   private connection?: AgentConnection;
   private exiting = Promise.resolve();
   private readonly transcript = new Transcript();
-  private readonly dialogs = new Map<string, SessionDialog>();
+  private readonly dialogs = new Map<string, SessionDialog | WriteApproval>();
   private acceptingPrompt?: Promise<PromptDisposition>;
   /** 连接或会话变化时，用它结束挂起的设置请求。 */
   private readonly pendingSettings = new Set<(error: Error) => void>();
@@ -325,13 +329,19 @@ export class ChatSession {
     });
   }
 
+  /** 只提供仍待回答的写入预览，供宿主打开只读 Diff。 */
+  getWritePreview(id: string): AgentWritePreview | undefined {
+    const dialog = this.dialogs.get(id);
+    return dialog?.method === "write_approval" && "preview" in dialog ? dialog.preview : undefined;
+  }
+
   /** 只回应仍然有效的 Pi 弹窗，避免侧栏重新加载后发出重复响应。 */
   answerDialog(id: string, value: string | boolean | null) {
     const dialog = this.dialogs.get(id);
     if (!dialog || !this.connection) return;
     this.dialogs.delete(id);
-    const valid =
-      dialog.method === "confirm" ? typeof value === "boolean" : typeof value === "string";
+    const confirm = dialog.method === "confirm" || dialog.method === "write_approval";
+    const valid = confirm ? typeof value === "boolean" : typeof value === "string";
     this.connection.answerDialog(id, valid ? value : null);
     this.publishStatus();
   }
@@ -425,9 +435,20 @@ export class ChatSession {
   private currentStatus(): SessionStatus {
     const idle = this.status.phase === "idle" && this.dialogs.size === 0;
     const running = this.status.phase === "running";
+    const dialog = this.dialogs.values().next().value;
     return {
       ...this.status,
-      dialog: this.dialogs.values().next().value,
+      dialog:
+        dialog && "preview" in dialog
+          ? {
+              id: dialog.id,
+              method: dialog.method,
+              title: "写入审批",
+              tool: dialog.preview.tool,
+              path: dialog.preview.path,
+              refreshed: dialog.preview.refreshed,
+            }
+          : dialog,
       actions: {
         canPrompt: idle,
         canStop: running,
@@ -538,6 +559,7 @@ export class ChatSession {
 
   private handleDialog(event: AgentUiRequest) {
     switch (event.method) {
+      case "write_approval":
       case "select":
       case "confirm":
       case "input":
@@ -596,6 +618,14 @@ export class ChatSession {
             ? this.transcript.updateTool(event.callId, event.output)
             : this.transcript.endTool(event.callId, event.output, event.isError);
         if (entry) this.emitEntry(entry);
+        if (event.type === "tool_end") {
+          for (const [id, dialog] of this.dialogs) {
+            if ("preview" in dialog && dialog.preview.callId === event.callId) {
+              this.dialogs.delete(id);
+              this.publishStatus();
+            }
+          }
+        }
         break;
       }
       case "agent_settled": {

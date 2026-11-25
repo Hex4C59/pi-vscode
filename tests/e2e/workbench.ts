@@ -313,6 +313,7 @@ export function workbench(cdp: Cdp, page: string) {
       const el = [...d.querySelectorAll(${query})].find(el =>
         ${match} && el.checkVisibility() && !el.disabled);
       if (!el) return;
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const field = el.getBoundingClientRect();
       const frame = document.querySelector('#active-frame')?.getBoundingClientRect();
       return { x: field.x + field.width / 2 + (frame?.x ?? 0), y: field.y + field.height / 2 + (frame?.y ?? 0) };
@@ -389,6 +390,15 @@ export function workbench(cdp: Cdp, page: string) {
 
   return {
     view,
+    /** 读取可见 Diff 编辑器的两侧文本，核对预览来自当前审批。 */
+    readDiff: () =>
+      main<{ before: string; after: string } | undefined>(`(() => {
+        const editor = [...document.querySelectorAll('.monaco-diff-editor')].find(el => el.checkVisibility());
+        if (!editor) return;
+        const lines = side => [...editor.querySelectorAll(side + ' .view-lines .view-line')]
+          .map(line => line.textContent.replace(/\\u00a0/g, ' ')).join('\\n').trimEnd();
+        return { before: lines('.editor.original'), after: lines('.editor.modified') };
+      })()`),
     showSidebar,
     waitForModel,
     openSettings,

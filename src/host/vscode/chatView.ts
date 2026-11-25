@@ -2,6 +2,7 @@
 import * as vscode from "vscode";
 import type { HostToWebview, WebviewToHost } from "../../contracts/sidebar";
 import type { ChatSession } from "../../session/chatSession";
+import { createChangePreview } from "./changePreview";
 import { createChatHost } from "./chatBridge";
 import { chatHtml } from "./chatHtml";
 import { readSelection } from "./selection";
@@ -10,6 +11,7 @@ import { readSelection } from "./selection";
 export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewType = "pi.chat";
   private readonly editorListener: vscode.Disposable;
+  private readonly changePreview: ReturnType<typeof createChangePreview>;
   private editor = vscode.window.activeTextEditor;
   private host: ReturnType<typeof createChatHost>;
   private binding?: ReturnType<ReturnType<typeof createChatHost>["bind"]>;
@@ -23,6 +25,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
     this.editorListener = vscode.window.onDidChangeActiveTextEditor((editor) => {
       if (editor) this.editor = editor;
     });
+    this.changePreview = createChangePreview((id) => session.getWritePreview(id));
     this.host = createChatHost({
       session,
       showInputBox: async (options) =>
@@ -37,6 +40,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
       showInformationMessage: (message) => void vscode.window.showInformationMessage(message),
       attachSelection: () => this.attachSelection(),
       openPiTerminal,
+      openWritePreview: this.changePreview.open,
     });
   }
 
@@ -69,6 +73,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
   /** 关闭窗口时清理编辑器监听和 Pi 会话。 */
   dispose() {
     this.editorListener.dispose();
+    this.changePreview.dispose();
     this.binding?.dispose();
     this.session.dispose();
   }

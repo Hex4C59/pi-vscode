@@ -11,6 +11,7 @@ export type SidebarEntry =
     };
 
 export type SidebarDialog = { id: string; title: string } & (
+  | { method: "write_approval"; tool: "edit" | "write"; path: string; refreshed: boolean }
   | { method: "select"; options: string[] }
   | { method: "confirm"; message: string }
   | { method: "input"; placeholder?: string }
@@ -90,6 +91,7 @@ export type WebviewToHost =
     }
   | { type: "prompt"; requestId: string; text: string }
   | { type: "dialog"; id: string; value: string | boolean | null }
+  | { type: "open_write_preview"; id: string }
   | { type: "read_settings"; requestId: string }
   | { type: "set_model"; requestId: string; model: SidebarModel }
   | { type: "set_thinking_level"; requestId: string; level: string };

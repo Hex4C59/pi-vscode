@@ -27,7 +27,15 @@ async function withLauncher(
 
 test("LAUNCH-01 RPC 默认接续最近会话，原生终端保持原启动参数", async () => {
   await withLauncher(async (launch, cli, root) => {
-    expect(launch("rpc").args).toEqual([cli, "--mode", "rpc", "--continue"]);
+    expect(launch("rpc").args).toEqual([
+      cli,
+      "--mode",
+      "rpc",
+      "--continue",
+      "--extension",
+      join(root, "out", "writeApproval.js"),
+    ]);
+    expect(launch("rpc").requiresWriteApproval).toBe(true);
     expect(launch("tui").args).toEqual([cli, "--no-session"]);
     expect(launch("rpc").cwd).toBe(root);
   });
@@ -47,7 +55,11 @@ test("LAUNCH-02 RPC 按文件、ID 和缺失文件生成会话目标", async () 
       ],
     ];
     for (const [target, args] of targets) {
-      expect(launch("rpc", target).args).toEqual(args);
+      expect(launch("rpc", target).args).toEqual([
+        ...args,
+        "--extension",
+        join(root, "out", "writeApproval.js"),
+      ]);
       expect(launch("rpc", target).args).not.toContain("--no-session");
     }
   });

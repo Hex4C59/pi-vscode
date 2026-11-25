@@ -68,6 +68,25 @@ scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, de
       ),
     );
   });
+  await step("审阅写入前的 Diff 并批准", async () => {
+    await until("edit 审批卡出现", () =>
+      ui.view(
+        `d.querySelector('#interaction')?.innerText.includes('edit') && d.querySelector('#write-preview')?.checkVisibility()`,
+      ),
+    );
+    expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
+      `${originalText}\n`,
+    );
+    await ui.click("#write-preview");
+    await until("Diff 左侧为原文且右侧为拟写文本", async () => {
+      const diff = await ui.readDiff();
+      return diff?.before === originalText && diff.after === editedText;
+    });
+    expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
+      `${originalText}\n`,
+    );
+    await ui.click("#write-allow");
+  });
   await step("确认工具完成且文件实际变化", async () => {
     await until("edit 工具显示完成", () =>
       ui.view(
