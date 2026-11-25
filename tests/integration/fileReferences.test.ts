@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { HostToWebview } from "../../src/contracts/sidebar";
 import { createAttachments, type Attachments } from "../../src/host/vscode/attachments";
 import { createChatHost } from "../../src/host/vscode/chatBridge";
+import type { PreparedPrompt } from "../../src/session/agentPort";
 import { ChatSession } from "../../src/session/chatSession";
 import { createSettingsFixture } from "../fixtures/settingsSession";
 
@@ -88,7 +89,7 @@ test("FILES-01 搜索仅交付根目录文件，发送重新读盘并校验文�
   expect(chosen.id).not.toBe(chosen.path);
   const latest = "\ufeff保存后\r\n文本包含 ```\n";
   await writeFile(files.valid, latest);
-  const text = await references.preparePrompt("请看这个文件", [chosen.id]);
+  const { text } = await references.preparePrompt("请看这个文件", [chosen.id]);
   expect(text).toContain(JSON.stringify(chosen.path));
   expect(text).toContain(latest);
   expect(text).not.toContain(files.valid);
@@ -96,7 +97,7 @@ test("FILES-01 搜索仅交付根目录文件，发送重新读盘并校验文�
 
   const boundary = await findOne(references, "boundary.txt");
   const empty = await findOne(references, "empty.txt");
-  const prompt = await references.preparePrompt("核对文本", [boundary.id, empty.id]);
+  const { text: prompt } = await references.preparePrompt("核对文本", [boundary.id, empty.id]);
   expect(prompt).toContain(boundaryText);
   expect(prompt).toContain('"empty.txt"\n```\n\n```');
   for (const [path, reason] of [
@@ -148,7 +149,13 @@ function createFixture(attachments: FileOperations) {
   });
   const deps = {
     session,
-    attachments: { ...attachments, addSelection: vi.fn(), locateSelection: vi.fn() },
+    attachments: {
+      ...attachments,
+      addSelection: vi.fn(),
+      addImage: vi.fn(),
+      locateSelection: vi.fn(),
+    },
+    pickImage: async () => undefined,
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},
@@ -192,7 +199,7 @@ test("FILES-02 候选只回发起绑定，新查询和解绑取消旧查询", as
   const fixture = createFixture({
     scopeId,
     search: (_query, signal) => new Promise((resolve) => searches.push({ signal, resolve })),
-    preparePrompt: async (text) => text,
+    preparePrompt: async (text) => ({ text }),
   });
   await fixture.connect();
   const a = fixture.bind();
@@ -228,7 +235,7 @@ test("FILES-02 候选只回发起绑定，新查询和解绑取消旧查询", as
 });
 
 test("FILES-02 读盘期间拒绝第二次提交，失败释放会话并可重试", async () => {
-  const read = Promise.withResolvers<string>();
+  const read = Promise.withResolvers<PreparedPrompt>();
   const fixture = createFixture({
     scopeId,
     search: async () => [],
@@ -279,7 +286,7 @@ test("FILES-02 读盘期间拒绝第二次提交，失败释放会话并可重�
 test.each(["binding", "connection", "session"])(
   "FILES-02 等待读盘时 %s 改变，旧提问不会发给 Pi",
   async (change) => {
-    const read = Promise.withResolvers<string>();
+    const read = Promise.withResolvers<PreparedPrompt>();
     const fixture = createFixture({
       scopeId,
       search: async () => [],
@@ -293,7 +300,7 @@ test.each(["binding", "connection", "session"])(
       if (change === "binding") a.binding.dispose();
       else if (change === "connection") port.emit({ type: "process_exit", message: "连接已退出" });
       else port.emit({ type: "state", state: { ...port.state(), sessionId: "another-session" } });
-      read.resolve("不得发出这条旧提问");
+      read.resolve({ text: "不得发出这条旧提问" });
       await flushIo();
       expect(fixture.sent).toEqual([]);
       expect(fixture.session.getSnapshot().status.phase).toBe(

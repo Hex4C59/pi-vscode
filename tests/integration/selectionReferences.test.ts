@@ -42,6 +42,7 @@ test("SELECTION-01 选区元数据只回发起绑定，重开后可按 ID 跳转
     const host = createChatHost({
       session,
       attachments,
+      pickImage: async () => undefined,
       readSelection,
       openSelection,
       showInformationMessage,
@@ -88,7 +89,7 @@ test("SELECTION-01 选区元数据只回发起绑定，重开后可按 ID 跳转
     b.dispose();
 
     await rm(file);
-    expect(await attachments.preparePrompt("问题", [reference.id])).toContain(snapshot.text);
+    expect((await attachments.preparePrompt("问题", [reference.id])).text).toContain(snapshot.text);
     await expect(attachments.locateSelection(reference.id)).rejects.toThrow("fixture.txt");
     const restarted = source(root);
     await expect(restarted.attachments.preparePrompt("问题", [reference.id])).rejects.toThrow(
@@ -124,7 +125,7 @@ test("SELECTION-02 拒绝其他工作区文件、根外链接和超限选区", a
       await rm(file);
       await symlink(outside, file);
       await expect(attachments.locateSelection(ref.id)).rejects.toThrow("工作区");
-      expect(await attachments.preparePrompt("问题", [ref.id])).toContain(snapshot.text);
+      expect((await attachments.preparePrompt("问题", [ref.id])).text).toContain(snapshot.text);
       await rm(file);
       await writeFile(file, "code");
     }

@@ -9,8 +9,9 @@
 | 005 | sidebar-file-references | done | 在侧栏用 `@` 引用工作区文本文件，随提问发送已保存的内容。 |
 | 006 | editor-selection-references | done | 用「＋ 选区」引用编辑器选中的代码，支持跳转并与 `@` 文件一起发送。 |
 | 007 | slash-command-completion | done | 在输入框开头用 `/` 搜索和补全 Pi 扩展命令。 |
+| 008 | image-attachments | done | 选择一张本地图片，作为附件随问题发给 Pi。 |
 
-**下一个可用编号：008**
+**下一个可用编号：009**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

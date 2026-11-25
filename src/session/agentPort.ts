@@ -9,6 +9,8 @@ export interface AgentModel {
 /** 会话握手和状态更新时可用的模型信息。 */
 export interface AgentState {
   model?: AgentModel;
+  /** 当前模型是否接受图片输入，由 Pi 确认。 */
+  supportsImages?: boolean;
   /** Pi 当前生效的推理档位。 */
   thinkingLevel?: string;
   /** Pi 确认的当前会话。 */
@@ -54,6 +56,19 @@ export interface AgentCommand {
     scope: "user" | "project" | "temporary";
     origin: "package" | "top-level";
   };
+}
+
+/** 图片字节随提问交给运行时。 */
+export interface AgentImage {
+  type: "image";
+  mimeType: "image/png" | "image/jpeg";
+  data: string;
+}
+
+/** 宿主在发送前准备的提问正文和图片。 */
+export interface PreparedPrompt {
+  text: string;
+  images?: AgentImage[];
 }
 
 /** 提问的接受结果，轮次是否结束由事件单独报告。 */
@@ -120,7 +135,7 @@ export interface AgentConnection {
   listCommands(): Promise<AgentCommand[]>;
 
   /** 提交提问并等待运行时报告接受结果。 */
-  submitPrompt(text: string): Promise<PromptDisposition>;
+  submitPrompt(text: string, images?: AgentImage[]): Promise<PromptDisposition>;
 
   /** 请求停止当前轮次并等待确认。 */
   stop(): Promise<void>;

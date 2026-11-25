@@ -57,6 +57,21 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
             vscode.workspace.getWorkspaceFolder(vscode.Uri.file(path))?.uri.toString() ===
             folder.uri.toString(),
         }),
+      pickImage: async () => {
+        const selected = await vscode.window.showOpenDialog({
+          title: "选择图片附件",
+          openLabel: "添加图片",
+          defaultUri: folder?.uri,
+          canSelectFiles: true,
+          canSelectFolders: false,
+          canSelectMany: false,
+          filters: { 图片: ["png", "jpg", "jpeg"] },
+        });
+        const image = selected?.[0];
+        if (!image) return;
+        if (image.scheme !== "file") throw new Error("请选择本地图片。");
+        return image.fsPath;
+      },
       showInputBox: async (options) =>
         vscode.window.showInputBox({
           ...options,

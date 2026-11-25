@@ -174,14 +174,22 @@ export function sidebarReducer(
     case "reference_scope":
       if (message.scopeId === state.referenceScope) return state;
       return { ...editDraft(state, state.draft, []), referenceScope: message.scopeId };
-    case "selection_added": {
+    case "selection_added":
+    case "image_added": {
       const { scopeId, reference } = message;
       if (!scopeId || scopeId !== state.referenceScope) return state;
       if (state.references.some(({ id }) => id === reference.id)) return state;
-      if (state.references.length >= maxReferences) {
+      const previous =
+        reference.kind === "image"
+          ? state.references.findIndex(({ kind }) => kind === "image")
+          : -1;
+      if (previous === -1 && state.references.length >= maxReferences) {
         return { ...state, promptError: referenceLimitError };
       }
-      return editDraft(state, state.draft, [...state.references, reference]);
+      const references = state.references.slice();
+      if (previous === -1) references.push(reference);
+      else references[previous] = reference;
+      return editDraft(state, state.draft, references);
     }
     case "file_search": {
       const { scopeId, requestId, query } = message;

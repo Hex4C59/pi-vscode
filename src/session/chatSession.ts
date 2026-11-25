@@ -8,6 +8,7 @@ import type {
   AgentStartupFailure,
   AgentUiRequest,
   AgentWritePreview,
+  PreparedPrompt,
   PromptDisposition,
 } from "./agentPort";
 import type { SessionHistory, SessionSummary, SessionTarget } from "./sessionHistory";
@@ -89,6 +90,7 @@ export class ChatSession {
   /** 连接或会话变化时，用它结束挂起的设置请求。 */
   private readonly pendingSettings = new Set<(error: Error) => void>();
   private activeRun = false;
+  private supportsImages = false;
   private target: SessionTarget;
   private sessionFile?: string;
   private readonly status: SessionStatus;
@@ -154,15 +156,19 @@ export class ChatSession {
     }
   }
 
-  /** 准备文件时先占住会话，轮次开始后仍由 Pi 报告何时结算。 */
-  async submitPrompt(text: string, prepare?: () => Promise<string | undefined>): Promise<boolean> {
+  /** 准备附件时先占住会话，轮次开始后仍由 Pi 报告何时结算。 */
+  async submitPrompt(
+    text: string,
+    prepare?: () => Promise<PreparedPrompt | undefined>,
+  ): Promise<boolean> {
     const connection = this.connection;
     if (!connection || this.acceptingPrompt || this.status.phase !== "idle" || !text.trim())
       return false;
+    let prompt: PreparedPrompt = { text };
     if (prepare) {
       const sessionId = this.status.session?.id;
       this.setPhase("working");
-      let prepared: string | undefined;
+      let prepared: PreparedPrompt | undefined;
       try {
         const next = await prepare();
         if (
@@ -171,6 +177,8 @@ export class ChatSession {
           !this.activeRun &&
           !this.dialogs.size
         ) {
+          if (next?.images?.length && !this.supportsImages)
+            throw new Error("当前模型不支持图片，请切换模型或移除图片。");
           prepared = next;
         }
       } finally {
@@ -179,14 +187,15 @@ export class ChatSession {
         }
       }
       if (prepared === undefined) return false;
-      text = prepared;
+      prompt = prepared;
     }
     this.setPhase("running");
-    this.emitEntry(this.transcript.append("user", text));
+    const { text: message, images } = prompt;
+    this.emitEntry(this.transcript.append("user", images?.length ? `${message}\n[图片]` : message));
     // 先占住接受流程，紧接着到达的「停止」必须等它结算。
     const gate = deferred<PromptDisposition>();
     this.acceptingPrompt = gate.promise;
-    const acceptance = connection.submitPrompt(text);
+    const acceptance = connection.submitPrompt(message, images);
     acceptance.then(gate.resolve, gate.reject);
     try {
       const disposition = await gate.promise;
@@ -426,7 +435,12 @@ export class ChatSession {
       this.publishSnapshot();
       return;
     }
-    if (state.sessionName !== this.status.session?.name) {
+    if (
+      state.sessionName !== this.status.session?.name ||
+      state.model?.provider !== this.status.model?.provider ||
+      state.model?.id !== this.status.model?.id ||
+      Boolean(state.supportsImages) !== this.supportsImages
+    ) {
       this.applyState(state);
       this.publishStatus();
     }
@@ -452,6 +466,7 @@ export class ChatSession {
 
   private applyState(state: Awaited<ReturnType<AgentConnection["getState"]>>) {
     this.status.model = state.model ? { ...state.model } : undefined;
+    this.supportsImages = state.supportsImages ?? false;
     this.status.thinkingLevel = state.thinkingLevel;
     this.status.session = {
       id: state.sessionId,

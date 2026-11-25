@@ -158,6 +158,8 @@ export async function createDesktop(options: DesktopOptions = {}) {
             "extensions.autoUpdate": false,
             "workbench.activityBar.location": "default",
             "window.restoreWindows": "none",
+            // 无头环境通过工作台操作文件选择器。
+            "files.simpleDialog.enable": true,
             // 预览用例需要在 1280 像素的测试窗口同时读到两侧文档。
             "diffEditor.useInlineViewWhenSpaceIsLimited": false,
             // 终端驱动需要读取实际渲染的文本行。

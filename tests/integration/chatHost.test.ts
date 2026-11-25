@@ -34,6 +34,7 @@ test("HOST-01 只接受合法动作并把快照交给页面", async () => {
   const host = createChatHost({
     session,
     attachments: undefined,
+    pickImage: async () => undefined,
     ...vscode.api,
     readSelection: () => undefined,
     openSelection: async () => {},

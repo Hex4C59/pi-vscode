@@ -3,7 +3,11 @@ const { createInterface } = require("node:readline");
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 const { basename } = require("node:path");
 
-let model = { provider: "test", id: "local" };
+const models = [
+  { provider: "test", id: "local", input: ["text"] },
+  { provider: "test", id: "thinking", input: ["text", "image"], reasoning: true },
+];
+let model = models[0];
 let thinkingLevel = "off";
 const line = (value) => JSON.stringify(value) + "\n";
 const event = (type, fields = {}) => ({ type, ...fields });
@@ -79,12 +83,13 @@ async function handle(command) {
       reply(command, readJson("entries.json") ?? { entries: [], leafId: null });
       break;
     case "get_available_models":
-      reply(command, {
-        models: [model, { provider: "test", id: "thinking", reasoning: true }],
-      });
+      reply(command, { models });
       break;
-    case "set_model":
-      if (command.provider !== "test" || !["local", "thinking"].includes(command.modelId)) {
+    case "set_model": {
+      const selected = models.find(
+        ({ provider, id }) => provider === command.provider && id === command.modelId,
+      );
+      if (!selected) {
         process.stdout.write(
           line({
             id: command.id,
@@ -96,10 +101,11 @@ async function handle(command) {
         );
         break;
       }
-      model = { provider: "test", id: command.modelId };
-      thinkingLevel = command.modelId === "thinking" ? "medium" : "off";
+      model = selected;
+      thinkingLevel = model.id === "thinking" ? "medium" : "off";
       reply(command, model);
       break;
+    }
     case "get_available_thinking_levels":
       reply(command, {
         levels: model.id === "thinking" ? ["off", "minimal", "low", "medium", "high"] : ["off"],

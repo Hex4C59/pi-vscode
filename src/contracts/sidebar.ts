@@ -82,10 +82,18 @@ export interface SidebarSelectionReference {
   endLine: number;
 }
 
-export type SidebarReference = SidebarFileReference | SidebarSelectionReference;
+export interface SidebarImageReference {
+  kind: "image";
+  id: string;
+  name: string;
+}
 
-/** 提问与引用列表使用相同的相对路径和行号标签。 */
+export type SidebarReference =
+  SidebarFileReference | SidebarSelectionReference | SidebarImageReference;
+
+/** 提问与引用列表使用相同的相对路径、行号和文件名标签。 */
 export function referenceLabel(reference: SidebarReference) {
+  if (reference.kind === "image") return reference.name;
   if (reference.kind === "file") return reference.path;
   const { path, startLine, endLine } = reference;
   return startLine === endLine ? `${path}:${startLine}` : `${path}:${startLine}-${endLine}`;
@@ -105,6 +113,7 @@ export type HostToWebview =
   | { type: "prompt_result"; requestId: string; accepted: boolean; error?: string }
   | { type: "reference_scope"; scopeId: string }
   | { type: "selection_added"; scopeId: string; reference: SidebarSelectionReference }
+  | { type: "image_added"; scopeId: string; reference: SidebarImageReference }
   | ({ type: "file_search_result"; requestId: string; scopeId: string } & (
       { items: SidebarFileReference[]; error?: never } | { error: string; items?: never }
     ))
@@ -126,6 +135,7 @@ export type WebviewToHost =
         | "rename_session"
         | "pick_command"
         | "attach_selection"
+        | "attach_image"
         | "open_pi_terminal";
     }
   | { type: "prompt"; requestId: string; text: string; referenceIds: string[] }

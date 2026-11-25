@@ -134,7 +134,7 @@ test("SELECTION-P02 混合提问保留标签、围栏与快照顺序", async () 
           }
           await writeFile(file, fileLines.join("\n"));
           const question = "核对 🧪";
-          const prompt = await attachments.preparePrompt(question, ids);
+          const { text: prompt } = await attachments.preparePrompt(question, ids);
           expect(prompt).toMatch(/^核对 🧪\n\n引用：\n\n/u);
           let rest = prompt.slice(`${question}\n\n引用：\n\n`.length);
           for (const entry of expected) {

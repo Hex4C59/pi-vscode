@@ -312,3 +312,19 @@ function deferred<T>() {
 **什么行为。** `TextDocument.getText(selection)` 读取编辑器缓冲区，包含未保存的修改。选到下一行行首时，显示标签的最后一行是实际选中文字的那一行。跳转时 `validateRange` 将记录的位置限制在当前文档范围内，`showTextDocument` 打开文件并选中该范围。
 
 **对应代码。** `src/host/vscode/selection.ts` 捕获文本和坐标，`src/host/vscode/attachments.ts` 签发行号标签，`src/host/vscode/chatView.ts` 打开记录的位置。
+
+## VS Code 的文件选择器
+
+**是什么。** `window.showOpenDialog` 打开由编辑器管理的选择器，返回用户选中的 URI 数组。取消时返回 `undefined`。`Uri.fsPath` 将文件 URI 转成当前平台的路径。
+
+**什么行为。** `defaultUri` 影响起始位置，用户仍可在工作区内外选择。扩展用 `file` URI 和单选配置取得本地图片，后续根据文件内容确认格式。
+
+**对应代码。** `src/host/vscode/chatView.ts` 打开选择器，`src/host/vscode/chatBridge.ts` 将选中图片的标签发回请求页面。
+
+## Pi 的图片输入与 Base64
+
+**是什么。** MIME 标识图片格式。Base64 将文件字节编码成可随 JSON 传输的字符串。
+
+**什么行为。** 扩展从已保存的文件读取字节，按文件头填入 `image/png` 或 `image/jpeg`。Pi 的 `get_state.model.input` 声明当前模型支持的输入类型。支持 `image` 时，`prompt.images` 可随正文携带 MIME 和 Base64 内容。
+
+**对应代码。** `src/host/vscode/attachments.ts` 读取和编码图片，`src/session/chatSession.ts` 检查模型能力，`src/host/pi/piAgent.ts` 收发 RPC。

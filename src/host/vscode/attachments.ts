@@ -1,19 +1,23 @@
-// 引用：校验 Pi 工作区里的文件和选区，按提交顺序提供正文。
+// 附件：校验工作区引用和本地图片，为提交准备正文和图片字节。
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import {
   maxReferences,
   referenceLabel,
   type SidebarFileReference,
+  type SidebarImageReference,
   type SidebarSelectionReference,
 } from "../../contracts/sidebar";
+import type { AgentImage, PreparedPrompt } from "../../session/agentPort";
 import { fencedText } from "./fencedText";
 import type { SelectionLocation, SelectionSnapshot } from "./selection";
 
 const candidateLimit = 20;
 const referenceSizeLimit = 32 * 1024;
+const imageSizeLimit = 5 * 1024 * 1024;
+const pngHeader = Buffer.from("89504e470d0a1a0a", "hex");
 
 type ReferenceOptions = {
   root: string;
@@ -21,15 +25,20 @@ type ReferenceOptions = {
   owns(path: string): boolean;
 };
 
+type StoredImage = SidebarImageReference & { file: string };
+
 type StoredReference =
-  { kind: "file"; file: string; path: string } | (SidebarSelectionReference & SelectionSnapshot);
+  | { kind: "file"; file: string; path: string }
+  | (SidebarSelectionReference & SelectionSnapshot)
+  | StoredImage;
 
 export interface Attachments {
   scopeId: string;
   search(query: string, signal: AbortSignal): Promise<SidebarFileReference[]>;
   addSelection(snapshot: SelectionSnapshot): Promise<SidebarSelectionReference>;
+  addImage(file: string): Promise<SidebarImageReference>;
   locateSelection(id: string): Promise<SelectionLocation>;
-  preparePrompt(text: string, referenceIds: string[]): Promise<string>;
+  preparePrompt(text: string, referenceIds: string[]): Promise<PreparedPrompt>;
 }
 
 function childPath(root: string, file: string) {
@@ -49,31 +58,49 @@ export function formatReferencePrompt(
   return `${question}\n\n引用：\n\n${blocks.join("\n\n")}`;
 }
 
-async function readText(path: string) {
+async function readBytes(path: string, limit: number, limitError: string) {
   // 文件可能在校验后被换掉，打开时不跟随新链接，也不等待管道写入。
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!(await handle.stat()).isFile()) throw new Error("不是普通文件");
-    const bytes = Buffer.alloc(referenceSizeLimit + 1);
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error("不是普通文件");
+    if (info.size > limit) throw new Error(limitError);
+    const bytes = Buffer.alloc(limit + 1);
     let length = 0;
     while (length < bytes.length) {
       const { bytesRead } = await handle.read(bytes, length, bytes.length - length, length);
       if (!bytesRead) break;
       length += bytesRead;
     }
-    if (length > referenceSizeLimit) throw new Error("文件超过 32 KiB");
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-        bytes.subarray(0, length),
-      );
-    } catch {
-      throw new Error("文件不是有效的 UTF-8 文本");
-    }
-    if (text.includes("\0")) throw new Error("文件不是文本");
-    return text;
+    if (length > limit) throw new Error(limitError);
+    return bytes.subarray(0, length);
   } finally {
     await handle.close();
+  }
+}
+
+async function readText(path: string) {
+  const bytes = await readBytes(path, referenceSizeLimit, "文件超过 32 KiB");
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error("文件不是有效的 UTF-8 文本");
+  }
+  if (text.includes("\0")) throw new Error("文件不是文本");
+  return text;
+}
+
+async function readImage({ file, name }: StoredImage): Promise<AgentImage> {
+  try {
+    const bytes = await readBytes(file, imageSizeLimit, "图片超过 5 MiB");
+    let mimeType: AgentImage["mimeType"];
+    if (bytes.subarray(0, pngHeader.length).equals(pngHeader)) mimeType = "image/png";
+    else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) mimeType = "image/jpeg";
+    else throw new Error("请选择 PNG 或 JPEG 图片");
+    return { type: "image", mimeType, data: bytes.toString("base64") };
+  } catch (error) {
+    throw readError(name, error as NodeJS.ErrnoException);
   }
 }
 
@@ -167,6 +194,20 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
       byId.set(reference.id, { ...reference, ...snapshot });
       return reference;
     },
+    /** 记录用户选择的文件，只把名称和标识交给页面。 */
+    async addImage(file) {
+      const reference: SidebarImageReference = {
+        kind: "image",
+        id: randomUUID(),
+        name: basename(file),
+      };
+      try {
+        byId.set(reference.id, { ...reference, file: await realpath(file) });
+      } catch (error) {
+        throw readError(reference.name, error as NodeJS.ErrnoException);
+      }
+      return reference;
+    },
     /** 仅允许打开已签发且仍属于当前工作区的选区位置。 */
     async locateSelection(id) {
       const reference = byId.get(id);
@@ -177,7 +218,7 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
     },
     /** 任一引用失效时结束整个提问，用户可以修正后重试。 */
     async preparePrompt(text, referenceIds) {
-      if (!referenceIds.length) return text;
+      if (!referenceIds.length) return { text };
       if (referenceIds.length > maxReferences) {
         throw new Error(`一次最多添加 ${maxReferences} 项引用。`);
       }
@@ -188,22 +229,29 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
         if (!reference) throw new Error("引用已失效，请重新选择。");
         return reference;
       });
+      const selectedImages = references.filter((reference) => reference.kind === "image");
+      if (selectedImages.length > 1) throw new Error("一次只能发送一张图片。");
       let realRoot: Promise<string> | undefined;
-      const blocks = await Promise.all(
-        references.map(async (reference) => {
-          if (reference.kind === "selection") {
-            return { label: referenceLabel(reference), text: reference.text };
-          }
-          const { file, path } = reference;
-          try {
-            const target = await checkTarget(file, await (realRoot ??= rootOnDisk()));
-            return { label: path, text: await readText(target) };
-          } catch (error) {
-            throw readError(path, error as NodeJS.ErrnoException);
-          }
-        }),
-      );
-      return formatReferencePrompt(text, blocks);
+      const [blocks, images] = await Promise.all([
+        Promise.all(
+          references
+            .filter((reference) => reference.kind !== "image")
+            .map(async (reference) => {
+              if (reference.kind === "selection") {
+                return { label: referenceLabel(reference), text: reference.text };
+              }
+              const { file, path } = reference;
+              try {
+                const target = await checkTarget(file, await (realRoot ??= rootOnDisk()));
+                return { label: path, text: await readText(target) };
+              } catch (error) {
+                throw readError(path, error as NodeJS.ErrnoException);
+              }
+            }),
+        ),
+        Promise.all(selectedImages.map(readImage)),
+      ]);
+      return { text: formatReferencePrompt(text, blocks), ...(images.length ? { images } : {}) };
     },
   };
 }

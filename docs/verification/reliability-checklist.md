@@ -16,10 +16,11 @@
 | R-10 写入审批 | `src/host/pi/writeApproval*.ts`、`src/host/vscode/changePreview.ts`，或会话与侧栏的审批动作和状态 | 跑 `APPROVAL-P01`、`E2E-01`、`E2E-14/15/16`。只有当前有效请求可打开 Diff 并应答一次。拒绝、停止或外部改动需要保留实际文件，只有当前预览获准才写入。用干净 VSIX 验证 `E2E-01/14`。 | [004 验收契约](../increments/004-write-approval/spec.md) |
 | R-11 侧栏文件引用 | `src/host/vscode/attachments.ts`、`src/webview/fileReferenceQuery.ts`，或查询、选取和引用提交的消息及草稿状态 | 跑 `FILES-01/02`、`FILES-P01/02/03`、`E2E-17/18`。候选只来自 Pi 的工作区。实际请求包含保留的引用及发出时的磁盘文本。读取失败保留草稿与引用，只有匹配且未再编辑的成功提问才清空两者。分发变更用干净 VSIX 跑 `E2E-01/17/18`。 | [005 验收契约](../increments/005-sidebar-file-references/spec.md) |
 | R-12 斜杠命令补全 | Pi 扩展命令筛选、`search_commands` 及其回执、`src/webview/commandQuery.ts`，或候选的草稿和键盘处理 | 跑 `COMMAND-01/02`、`COMMAND-P01/P02`、`E2E-20/21`、`AC-02` 和 `E2E-17`。候选来自当前会话和 Pi 的项目信任决定。选择后保留参数和引用，恢复光标，再提交执行。验证旧查询失效、命令选择器一次 Enter 提交及 `@` 文件选择。分发变更用干净 VSIX 跑 `E2E-20/21`。 | [007 验收契约](../increments/007-slash-command-completion/spec.md) |
+| R-13 图片附件 | `src/host/vscode/attachments.ts` 的图片签发和有界读取，图片选择与草稿消息，或 `src/host/pi/piAgent.ts` 的模型能力及 `prompt.images` 映射 | 跑 `IMAGE-01/02/03`、`IMAGE-P01/P02` 和 `E2E-22/23`。真实请求核对文字引用、图片 MIME 和字节。格式错误、文件超限、读取失败与文本模型拒绝时，草稿和附件可继续使用。干净 VSIX 跑 `E2E-22/23` 及 `E2E-01/14/17/18/19/20/21`，检查选区、文件引用、命令补全和写入审批。 | [008 验收契约](../increments/008-image-attachments/spec.md) |
 
 选择示例。修改 `src/host/pi/piRpc.ts` 的分帧实现时选 R-02。修改 `src/webview/sidebarState.ts` 的草稿恢复时选 R-04，修改 Markdown 则选 R-06。修改 `package.json` 的侧栏注册或打包脚本时选 R-01。修改会话启动参数、`workspaceState` 或切换流程时选 R-08。
 
-用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`；`LAUNCH-01/02` 在 `tests/integration/piLauncher.test.ts`；`SESSION-01`～`SESSION-06`、`HISTORY-01`、`TRANSCRIPT-01` 在 `tests/integration/chatSession.test.ts`、`piSessionHistory.test.ts`、`transcript.test.ts`；属性在 `tests/property/chatSession.test.ts` 和 `transcript.test.ts`；`E2E-01/02/03` 与桌面验收 `AC-01`～`AC-06` 在 `tests/e2e/sidebar.test.ts`，`E2E-04`～`E2E-09`、`E2E-11` 在 `tests/e2e/session.test.ts`；对话框真实 Pi 帧计数在 `tests/integration/piExtensionDialogs.test.ts`。文件引用的集成、属性与桌面用例在各自目录的 `fileReferences.test.ts`。混合选区引用在各自目录的 `selectionReferences.test.ts`。命令补全用例在各自目录的 `commandCompletion.test.ts`。
+用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`；`LAUNCH-01/02` 在 `tests/integration/piLauncher.test.ts`；`SESSION-01`～`SESSION-06`、`HISTORY-01`、`TRANSCRIPT-01` 在 `tests/integration/chatSession.test.ts`、`piSessionHistory.test.ts`、`transcript.test.ts`；属性在 `tests/property/chatSession.test.ts` 和 `transcript.test.ts`；`E2E-01/02/03` 与桌面验收 `AC-01`～`AC-06` 在 `tests/e2e/sidebar.test.ts`，`E2E-04`～`E2E-09`、`E2E-11` 在 `tests/e2e/session.test.ts`；对话框真实 Pi 帧计数在 `tests/integration/piExtensionDialogs.test.ts`。文件引用的集成、属性与桌面用例在各自目录的 `fileReferences.test.ts`。混合选区引用在各自目录的 `selectionReferences.test.ts`。命令补全用例在各自目录的 `commandCompletion.test.ts`。图片附件用例在各自目录的 `imageAttachments.test.ts`。
 
 ## 属性测试
 
@@ -41,3 +42,4 @@
 | R-11 文件正文 | 生成含 Unicode、换行和连续反引号的文本与相对路径，按选择顺序组成一次提问。 | 能逐项读回原问题、路径和完整正文，文件顺序同提交。 |
 | R-05 混合引用 | 生成同一行与多行选区、行首和行内的结束位置、正文与提交回执。加入其他宿主的选区和草稿修改。 | 标签计入实际选中的行，正文按提交顺序完整保留。只有同一宿主的选区可加入草稿，匹配且未再编辑的成功回执才清理文字与两种引用。 |
 | R-12 命令候选与补全 | 生成含 Unicode 的命令片段、命令名内与参数区的光标、空白与参数。加入移动光标、编辑、失焦关闭、会话切换和乱序回执。 | 只有当前查询可显示和选取候选。补全替换完整命令名，保留后缀与引用，再由用户提交。 |
+| R-13 图片字节和草稿回执 | 生成 PNG 字节、文字与引用顺序，加入更换图片、移除图片、编辑草稿、切换宿主和乱序回执。 | 图片载荷逐字节等于磁盘内容且标为 PNG，文字引用保持相对顺序。宿主范围和共享额度限制附件，匹配且未再编辑的成功回执才清除草稿与附件。 |

@@ -10,6 +10,7 @@ import type {
   AgentEvent,
   AgentHistory,
   AgentHistoryEntry,
+  AgentImage,
   AgentModel,
   AgentPort,
   AgentStartupFailure,
@@ -229,7 +230,9 @@ class PiConnection implements AgentConnection {
       if (this.launch.requiresWriteApproval && !this.writeApprovalReady)
         throw new Error("Pi 写入审批扩展未就绪，请检查扩展安装或构建结果。");
       return {
-        ...(data.model ? { model: modelInfo(data.model) } : {}),
+        ...(data.model
+          ? { model: modelInfo(data.model), supportsImages: data.model.input.includes("image") }
+          : {}),
         thinkingLevel: data.thinkingLevel,
         sessionId: data.sessionId,
         ...(data.sessionFile ? { sessionFile: data.sessionFile } : {}),
@@ -271,8 +274,8 @@ class PiConnection implements AgentConnection {
   }
 
   /** 保留 Pi 对提问的接受结果，轮次结束由事件报告。 */
-  async submitPrompt(text: string): Promise<PromptDisposition> {
-    const { data } = await this.rpc.request({ type: "prompt", message: text });
+  async submitPrompt(text: string, images?: AgentImage[]): Promise<PromptDisposition> {
+    const { data } = await this.rpc.request({ type: "prompt", message: text, images });
     return data.disposition;
   }
 

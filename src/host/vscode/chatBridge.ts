@@ -127,6 +127,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "pick_session":
           case "rename_session":
           case "attach_selection":
+          case "attach_image":
           case "open_reference":
           case "open_pi_terminal":
           case "open_write_preview":
@@ -166,6 +167,8 @@ export interface ChatHostWorkbench {
 export interface ChatHostDependencies extends ChatHostWorkbench {
   session: ChatSession;
   attachments: Attachments | undefined;
+  /** 由工作台交付用户明确选择的本地图片。 */
+  pickImage(): Promise<string | undefined>;
   /** 读取当前编辑器的主选区。 */
   readSelection(): SelectionSnapshot | undefined;
   /** 让编辑器聚焦记录的选区位置。 */
@@ -234,6 +237,14 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         void attachments.addSelection(snapshot).then((reference) => {
           send({ type: "selection_added", scopeId, reference });
         }, showError);
+      };
+
+      const attachImage = async () => {
+        if (!attachments) return;
+        const file = await dependencies.pickImage();
+        if (!file || !alive) return;
+        const reference = await attachments.addImage(file);
+        send({ type: "image_added", scopeId, reference });
       };
 
       const openReference = (id: string) => {
@@ -397,6 +408,9 @@ export function createChatHost(dependencies: ChatHostDependencies) {
           }
           case "attach_selection":
             attachSelection();
+            return;
+          case "attach_image":
+            void attachImage().catch(showError);
             return;
           case "open_reference":
             openReference(message.id);

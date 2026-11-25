@@ -20,6 +20,7 @@ test("T010 Pi 端口映射档位查询、设置和确认值", async () => {
     const initial = await connection.getState();
     expect(initial).toMatchObject({
       model: { provider: "test", id: "local" },
+      supportsImages: false,
       thinkingLevel: "off",
     });
     expect(await connection.listThinkingLevels()).toEqual(["off"]);
@@ -38,7 +39,10 @@ test("T010 Pi 端口映射档位查询、设置和确认值", async () => {
 
     await connection.setThinkingLevel("low");
     // 设置回执不带确认值，Pi 的实际值从 get_state 读取。
-    expect(await connection.getState()).toMatchObject({ thinkingLevel: "low" });
+    expect(await connection.getState()).toMatchObject({
+      thinkingLevel: "low",
+      supportsImages: true,
+    });
     expect(await readFile(join(cwd, "commands"), "utf8")).toBe(
       "get_state\nget_available_thinking_levels\nset_model\nget_available_thinking_levels\nset_thinking_level\nget_state\n",
     );

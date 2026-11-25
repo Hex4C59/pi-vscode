@@ -47,6 +47,7 @@ test("APPROVAL-P01 预览与应答只作用于当前有效请求", async () => {
         const deps = {
           session,
           attachments: undefined,
+          pickImage: async () => undefined,
           showQuickPick: async () => undefined,
           showInputBox: async () => undefined,
           showInformationMessage: () => {},

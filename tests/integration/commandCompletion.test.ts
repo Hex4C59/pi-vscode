@@ -55,6 +55,7 @@ function createFixture() {
   const host = createChatHost({
     session,
     attachments: undefined,
+    pickImage: async () => undefined,
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},

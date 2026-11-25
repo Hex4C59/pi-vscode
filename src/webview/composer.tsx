@@ -164,10 +164,14 @@ export function Composer({
       {references.length ? (
         <ul id="references" className="references" aria-label="引用">
           {references.map((reference) => {
-            const { id, kind, path } = reference;
+            const { id, kind } = reference;
             const label = referenceLabel(reference);
             return (
-              <li key={id} data-kind={kind} data-path={path}>
+              <li
+                key={id}
+                data-kind={kind}
+                data-path={kind === "image" ? undefined : reference.path}
+              >
                 {kind === "selection" ? (
                   <button
                     type="button"

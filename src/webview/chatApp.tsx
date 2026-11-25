@@ -129,6 +129,15 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           ＋ 选区
         </button>
         <button
+          id="attach-image"
+          className="quiet"
+          type="button"
+          disabled={!state.status.workspace}
+          onClick={() => send({ type: "attach_image" })}
+        >
+          ＋ 图片
+        </button>
+        <button
           id="command"
           className="quiet"
           type="button"

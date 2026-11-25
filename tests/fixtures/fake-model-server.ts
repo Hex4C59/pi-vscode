@@ -9,7 +9,10 @@ export const writtenText = "written through Pi";
 export const finalText = "Pi verified";
 export const slowText = "正在流式输出";
 
-type ModelMessage = { role: string; content: string | Array<{ type: string; text?: string }> };
+type ModelMessage = {
+  role: string;
+  content: string | Array<{ type: string; text?: string; image_url?: { url: string } }>;
+};
 
 // Pi 可以把一条用户消息送成字符串或多个文本块。
 function textOf(message: ModelMessage) {
@@ -23,14 +26,18 @@ function textOf(message: ModelMessage) {
 
 export async function startFakeModel() {
   let cancelled = 0;
-  const requests: Array<{ role: string; text: string }> = [];
+  const requests: Array<{ role: string; text: string; images?: string[] }> = [];
   const server = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const { model, messages } = JSON.parse(raw) as { model: string; messages: ModelMessage[] };
     const last = messages.at(-1)!;
     const text = textOf(last);
-    requests.push({ role: last.role, text });
+    const images =
+      typeof last.content === "string"
+        ? []
+        : last.content.flatMap(({ image_url }) => (image_url ? [image_url.url] : []));
+    requests.push({ role: last.role, text, ...(images.length ? { images } : {}) });
     res.setHeader("content-type", "text/event-stream");
     const send = (delta: object, finish_reason: string | null = null) => {
       res.write(
