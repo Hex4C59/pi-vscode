@@ -1,15 +1,35 @@
-// 页面状态：把宿主消息合并成快照、草稿版本和设置候选，供 React 侧栏渲染。
-import type {
-  HostToWebview,
-  SidebarEntry,
-  SidebarSettingsCandidates,
-  SidebarStatus,
+// 页面状态：合并宿主消息，保护草稿、文件候选和设置的异步结果。
+import {
+  maxFileReferences,
+  type HostToWebview,
+  type SidebarEntry,
+  type SidebarFileReference,
+  type SidebarSettingsCandidates,
+  type SidebarStatus,
 } from "../contracts/sidebar";
+import {
+  getFileReferenceQuery,
+  sameFileReferenceQuery,
+  type FileReferenceQuery,
+} from "./fileReferenceQuery";
+
+export type FileSearch = {
+  requestId: string;
+  scopeId: string;
+  draftVersion: number;
+  query: FileReferenceQuery;
+  items?: SidebarFileReference[];
+  error?: string;
+};
 
 /** 页面的本地动作，与宿主消息一起交给 reducer 处理。 */
 export type SidebarAction =
   | { type: "edit"; text: string }
   | { type: "submit"; requestId: string }
+  | { type: "file_search"; requestId: string; scopeId: string; query: FileReferenceQuery }
+  | { type: "close_file_search" }
+  | { type: "choose_file"; requestId: string; id: string }
+  | { type: "remove_file"; id: string }
   | { type: "settings"; requestId: string };
 
 /** 侧栏的一份页面状态；所有字段都是不可变值。 */
@@ -17,9 +37,13 @@ export interface SidebarState {
   status: SidebarStatus;
   entries: SidebarEntry[];
   draft: string;
-  /** 每次草稿编辑 +1，用来判断回执到达前草稿有没有被改过。 */
+  /** 文字和引用共用版本，回执到达前改回原值也算编辑。 */
   draftVersion: number;
+  fileScope: string;
+  fileReferences: SidebarFileReference[];
+  fileSearch?: FileSearch;
   pendingPrompt?: { requestId: string; draftVersion: number };
+  promptError?: string;
   settingsRequest?: { requestId: string; sessionId: string };
   candidates?: SidebarSettingsCandidates;
   settingsError?: string;
@@ -36,9 +60,28 @@ const offlineStatus: SidebarStatus = {
   },
 };
 
-/** 新建页面状态；重开侧栏时用保存的草稿恢复。 */
-export function createSidebarState(initialDraft = ""): SidebarState {
-  return { status: offlineStatus, entries: [], draft: initialDraft, draftVersion: 0 };
+/** 新建页面状态，沿用保存的草稿与引用，等宿主确认引用的有效期。 */
+export function createSidebarState(
+  draft = "",
+  fileScope = "",
+  fileReferences: SidebarFileReference[] = [],
+): SidebarState {
+  return { status: offlineStatus, entries: [], draft, draftVersion: 0, fileScope, fileReferences };
+}
+
+function editDraft(
+  state: SidebarState,
+  draft: string,
+  fileReferences = state.fileReferences,
+): SidebarState {
+  return {
+    ...state,
+    draft,
+    fileReferences,
+    draftVersion: state.draftVersion + 1,
+    fileSearch: undefined,
+    promptError: undefined,
+  };
 }
 
 /** 判断候选是否仍属于当前请求、会话和模型。 */
@@ -84,27 +127,66 @@ export function sidebarReducer(
       return { ...state, entries };
     }
     case "draft":
+      return editDraft(
+        state,
+        message.append && state.draft.trim() ? `${state.draft}\n\n${message.text}` : message.text,
+      );
+    case "file_reference_scope":
+      if (message.scopeId === state.fileScope) return state;
+      return { ...editDraft(state, state.draft, []), fileScope: message.scopeId };
+    case "file_search": {
+      const { scopeId, requestId, query } = message;
+      if (!scopeId || scopeId !== state.fileScope) return state;
+      const atCaret = getFileReferenceQuery(state.draft, query.end, query.end);
+      if (!sameFileReferenceQuery(atCaret, query)) return state;
       return {
         ...state,
-        draft:
-          message.append && state.draft.trim() ? `${state.draft}\n\n${message.text}` : message.text,
-        draftVersion: state.draftVersion + 1,
+        fileSearch: { scopeId, requestId, query, draftVersion: state.draftVersion },
       };
+    }
+    case "close_file_search":
+      return state.fileSearch ? { ...state, fileSearch: undefined } : state;
+    case "file_search_result": {
+      const search = state.fileSearch;
+      if (
+        !search ||
+        search.requestId !== message.requestId ||
+        search.scopeId !== message.scopeId ||
+        search.draftVersion !== state.draftVersion
+      )
+        return state;
+      return { ...state, fileSearch: { ...search, items: message.items, error: message.error } };
+    }
+    case "choose_file": {
+      const search = state.fileSearch;
+      if (search?.requestId !== message.requestId || search.draftVersion !== state.draftVersion)
+        return state;
+      const reference = search.items?.find(({ id }) => id === message.id);
+      if (!reference) return state;
+      const existing = state.fileReferences.some(({ id }) => id === reference.id);
+      if (!existing && state.fileReferences.length >= maxFileReferences) {
+        return { ...state, promptError: `一次最多引用 ${maxFileReferences} 个文件。` };
+      }
+      const { start, end } = search.query;
+      return editDraft(
+        state,
+        state.draft.slice(0, start) + state.draft.slice(end),
+        existing ? state.fileReferences : [...state.fileReferences, reference],
+      );
+    }
+    case "remove_file": {
+      const references = state.fileReferences.filter(({ id }) => id !== message.id);
+      if (references.length === state.fileReferences.length) return state;
+      return editDraft(state, state.draft, references);
+    }
     case "prompt_result": {
       const pending = state.pendingPrompt;
       if (!pending || pending.requestId !== message.requestId) return state;
       if (!message.accepted) {
-        return {
-          ...state,
-          pendingPrompt: undefined,
-        };
+        return { ...state, pendingPrompt: undefined, promptError: message.error };
       }
-      const edited = state.draftVersion !== pending.draftVersion;
-      return {
-        ...state,
-        draft: edited ? state.draft : "",
-        pendingPrompt: undefined,
-      };
+      const next = state.draftVersion === pending.draftVersion ? editDraft(state, "", []) : state;
+      return { ...next, pendingPrompt: undefined };
     }
     case "settings_result": {
       if (!settingsReplyMatches(state, message)) {
@@ -133,11 +215,13 @@ export function sidebarReducer(
       };
     }
     case "edit":
-      return { ...state, draft: message.text, draftVersion: state.draftVersion + 1 };
+      return editDraft(state, message.text);
     case "submit":
       return {
         ...state,
+        fileSearch: undefined,
         pendingPrompt: { requestId: message.requestId, draftVersion: state.draftVersion },
+        promptError: undefined,
       };
     case "settings":
       return {

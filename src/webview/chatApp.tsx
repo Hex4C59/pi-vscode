@@ -1,8 +1,9 @@
 // 侧栏应用：组合会话、记录、设置和输入区，并把用户动作发给宿主。
 import { useEffect, useReducer, useRef, useState } from "react";
-import type { HostToWebview, SidebarModel, WebviewToHost } from "../contracts/sidebar";
+import type { SidebarModel, WebviewToHost } from "../contracts/sidebar";
 import { Composer } from "./composer";
 import { DialogView } from "./dialogView";
+import type { FileReferenceQuery } from "./fileReferenceQuery";
 import { SessionPicker } from "./sessionPicker";
 import { SettingsView } from "./settingsView";
 import { createSidebarState, sidebarReducer } from "./sidebarState";
@@ -16,29 +17,29 @@ const diagnosticText = {
 
 /** 组合侧栏；设置页与对话共用同一份页面状态。 */
 export function ChatApp({ api }: { api: SidebarWebviewApi }) {
-  const [state, dispatch] = useReducer(
-    sidebarReducer,
-    api.getState()?.draft ?? "",
-    createSidebarState,
-  );
+  const [state, dispatch] = useReducer(sidebarReducer, api, (webview) => {
+    const saved = webview.getState();
+    return createSidebarState(saved?.draft, saved?.fileScope, saved?.fileReferences);
+  });
   const [showSettings, setShowSettings] = useState(false);
   const [pendingSetting, setPendingSetting] = useState<string | undefined>();
   const nextId = useRef(0);
-  const dispatchRef = useRef(dispatch);
-  dispatchRef.current = dispatch;
+  const { draft, fileScope, fileReferences, fileSearch } = state;
+
+  useEffect(() => createSidebarChannel(api, dispatch), [api]);
 
   useEffect(() => {
-    const channel = createSidebarChannel(api, (message: HostToWebview) =>
-      dispatchRef.current(message),
-    );
-    // 重开侧栏时把上次保存的草稿交回页面状态。
-    if (channel.draft) dispatchRef.current({ type: "edit", text: channel.draft });
-    return () => channel.dispose();
-  }, [api]);
+    api.setState({ draft, fileScope, fileReferences });
+  }, [api, draft, fileScope, fileReferences]);
 
   useEffect(() => {
-    api.setState({ draft: state.draft });
-  }, [api, state.draft]);
+    if (!fileSearch || fileSearch.items || fileSearch.error) return;
+    const { requestId, scopeId, query } = fileSearch;
+    const timer = window.setTimeout(() => {
+      api.postMessage({ type: "search_files", requestId, scopeId, query: query.query });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [api, fileSearch]);
 
   const send = (message: WebviewToHost) => api.postMessage(message);
   const requestId = () => `request-${++nextId.current}`;
@@ -46,8 +47,20 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   const submit = () => {
     const id = requestId();
     dispatch({ type: "submit", requestId: id });
-    send({ type: "prompt", requestId: id, text: state.draft });
+    send({
+      type: "prompt",
+      requestId: id,
+      text: draft,
+      fileIds: fileReferences.map(({ id }) => id),
+    });
   };
+
+  const searchFiles = (query: FileReferenceQuery) => {
+    if (fileScope)
+      dispatch({ type: "file_search", requestId: requestId(), scopeId: fileScope, query });
+  };
+
+  const closeFileSearch = () => dispatch({ type: "close_file_search" });
 
   const startSetting = (label: string) => {
     const id = requestId();
@@ -90,6 +103,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           className="quiet"
           type="button"
           onClick={() => {
+            closeFileSearch();
             setShowSettings(true);
             readSettings();
           }}
@@ -171,10 +185,17 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             }
           />
           <Composer
-            draft={state.draft}
-            canSend={state.status.actions.canPrompt}
+            draft={draft}
+            canSend={state.status.actions.canPrompt && !state.pendingPrompt}
             canStop={state.status.actions.canStop}
+            fileReferences={fileReferences}
+            fileSearch={fileSearch}
+            promptError={state.promptError}
             onDraftChange={(text) => dispatch({ type: "edit", text })}
+            onFileQuery={searchFiles}
+            onCloseFileSearch={closeFileSearch}
+            onChooseFile={(requestId, id) => dispatch({ type: "choose_file", requestId, id })}
+            onRemoveFile={(id) => dispatch({ type: "remove_file", id })}
             onSubmit={submit}
             onStop={() => send({ type: "stop" })}
           />

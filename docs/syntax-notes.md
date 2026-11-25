@@ -269,9 +269,9 @@ function deferred<T>() {
 
 **是什么。** 提问提交后，Pi 的接受结果要回到"发起这次提交的那个页面"。
 
-**什么行为。** 页面发 `prompt { requestId, text }` 并记下提交时的草稿版本；宿主只向发起绑定回 `prompt_result { requestId, accepted }`。页面收到匹配的成功回执、且草稿版本没再变化时才清空草稿；失败或迟到的回执保留草稿。
+**什么行为。** 页面发 `prompt { requestId, text, fileIds }` 并记下提交时的草稿版本。宿主只向发起绑定回 `prompt_result { requestId, accepted, error? }`。页面收到匹配的成功回执、且草稿版本没再变化时才清空文字和引用。失败或迟到的回执保留草稿。
 
-**对应代码。** 页面侧 `sidebarState.ts` 的 `submit` / `prompt_result` 分支，宿主侧 `chatBridge.ts` 的 `settings`/`submitPrompt` 回执投递，绑定销毁后不再投递。
+**对应代码。** 页面侧 `sidebarState.ts` 的 `submit` / `prompt_result` 分支，宿主侧 `chatBridge.ts` 的提问回执。
 
 ## VS Code 只读文档与 Diff
 
@@ -280,3 +280,19 @@ function deferred<T>() {
 **什么行为。** VS Code 按 URI 请求文本。写入审批用同一请求 ID 标记原文和拟写文本，下一次审批有新的 ID 和一对新文档。编辑器按可用宽度选择并排或内联显示。
 
 **对应代码。** `src/host/vscode/changePreview.ts` 注册提供器。从 Webview 收到 `open_write_preview` 后，`src/host/vscode/chatBridge.ts` 只为当前待答项打开比较。
+
+## textarea 的选区与光标
+
+**是什么。** `selectionStart` 和 `selectionEnd` 是输入框选区两端的 UTF-16 偏移。两者相等时表示单点光标，`setSelectionRange` 可以在文字更新后设置光标位置。
+
+**什么行为。** React 的受控输入框会按草稿状态更新文字。选中候选后，`useLayoutEffect` 在文字进入 DOM 后、绘制前恢复光标。候选列表的 `aria-activedescendant` 标出高亮项，键盘焦点仍在输入框里。
+
+**对应代码。** `src/webview/fileReferenceQuery.ts` 从光标前识别查询，`src/webview/composer.tsx` 在候选替换后恢复选区。
+
+## VS Code 工作区搜索与实际路径
+
+**是什么。** `RelativePattern` 把搜索模式绑定到指定工作区文件夹。`getWorkspaceFolder` 返回 URI 所属的工作区，`realpath` 把文件路径解析到磁盘上的实际目标。
+
+**什么行为。** 搜索只从 Pi 启动时使用的根目录取候选。发送时重新解析实际路径，确认目标仍在该根目录内，再打开文件读取。绑定用 `AbortController` 取消旧查询，接入层将取消转给 VS Code 的 `CancellationTokenSource`。
+
+**对应代码。** `src/host/vscode/chatView.ts` 调用 VS Code 搜索，`src/host/vscode/attachments.ts` 校验归属、实际路径和文件正文。

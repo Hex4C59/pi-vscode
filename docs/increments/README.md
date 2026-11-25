@@ -6,8 +6,9 @@
 | 002 | session-core-persistence | done | 提取会话核心，支持 Pi 持久会话的新建、改名、恢复与切换。 |
 | 003 | react-sidebar | done | 用 React 重建侧栏，迁移会话操作，接入模型与推理档位设置。 |
 | 004 | write-approval | done | 在侧栏批准或拒绝 Pi 的文件写入，并在 VS Code 查看写入前 Diff。 |
+| 005 | sidebar-file-references | done | 在侧栏用 `@` 引用工作区文本文件，随提问发送已保存的内容。 |
 
-**下一个可用编号：005**
+**下一个可用编号：006**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

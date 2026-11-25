@@ -47,7 +47,7 @@ function deferred<T>() {
 }
 
 /** 每个连接独立保存候选、确认值和待处理请求。 */
-export function createSettingsFixture() {
+export function createSettingsFixture(onPrompt?: (text: string) => void) {
   const sessions = [
     {
       id: "session-a",
@@ -133,8 +133,9 @@ export function createSettingsFixture() {
           calls.push("get_commands");
           return Promise.resolve([]);
         },
-        submitPrompt() {
+        submitPrompt(text) {
           calls.push("prompt");
+          onPrompt?.(text);
           return new Promise((resolve) => pendingPrompts.push({ resolve }));
         },
         stop() {

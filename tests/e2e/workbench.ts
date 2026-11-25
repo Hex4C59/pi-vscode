@@ -492,11 +492,16 @@ export function workbench(cdp: Cdp, page: string) {
       await mouse(location.x, location.y, paneSession());
       await mouse(location.x, location.y, paneSession());
     },
-    /** 用全选和输入事件替换草稿，并等到页面显示目标文本。 */
+    /** 先设置替换范围，再用真实输入事件编辑草稿。 */
     async replaceDraft(text: string) {
       const location = await locate("#prompt");
       await mouse(location.x, location.y, paneSession());
-      await key("a", "KeyA", 65, modifier, paneSession());
+      // 工作台会异步处理 Webview 转发的 Ctrl+A，可能在文字插入后重新全选。
+      await view(`(() => {
+        const input = d.querySelector('#prompt');
+        input.setSelectionRange(0, input.value.length);
+        return true;
+      })()`);
       if (text) await cdp.command("Input.insertText", { text }, paneSession());
       else await key("Backspace", "Backspace", 8, 0, paneSession());
       await until("草稿显示替换后的文本", async () => {
@@ -519,5 +524,9 @@ export function workbench(cdp: Cdp, page: string) {
     },
     endOfDraft: () => key("End", "End", 35, 2, paneSession()),
     enter: () => key("Enter", "Enter", 13, 0, paneSession()),
+    arrowLeft: () => key("ArrowLeft", "ArrowLeft", 37, 0, paneSession()),
+    arrowDown: () => key("ArrowDown", "ArrowDown", 40, 0, paneSession()),
+    arrowUp: () => key("ArrowUp", "ArrowUp", 38, 0, paneSession()),
+    escape: () => key("Escape", "Escape", 27, 0, paneSession()),
   };
 }

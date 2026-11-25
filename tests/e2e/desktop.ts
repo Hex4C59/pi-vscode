@@ -65,6 +65,7 @@ async function stop(child: ChildProcess, finished: Promise<unknown>) {
 
 type DesktopOptions = {
   workspace?: string;
+  additionalFolders?: string[];
   env?: NodeJS.ProcessEnv;
   prepare?: (context: {
     workspace: string;
@@ -80,6 +81,8 @@ export async function createDesktop(options: DesktopOptions = {}) {
   const cli = process.env.PI_E2E_CLI ?? "code";
   const root = await mkdtemp(join(tmpdir(), "pi-vscode-e2e-"));
   const workspace = options.workspace ?? join(root, "workspace");
+  const additionalFolders = (options.additionalFolders ?? []).map((name) => join(root, name));
+  const workspaceFile = join(root, "test.code-workspace");
   const profile = join(root, "profile");
   const agent = join(root, "agent");
   const extensions = join(root, "extensions");
@@ -139,6 +142,11 @@ export async function createDesktop(options: DesktopOptions = {}) {
       if (options.workspace === undefined) {
         await writeFile(join(workspace, "fixture.txt"), `${originalText}\n`);
       }
+      if (additionalFolders.length) {
+        await Promise.all(additionalFolders.map((folder) => mkdir(folder)));
+        const folders = [workspace, ...additionalFolders].map((path) => ({ path }));
+        await writeFile(workspaceFile, JSON.stringify({ folders }));
+      }
       await Promise.all([
         writeFile(
           join(profile, "User", "settings.json"),
@@ -197,7 +205,8 @@ export async function createDesktop(options: DesktopOptions = {}) {
       // 无头窗口需要留出足够宽的编辑区，才能在打开侧栏后选择文本。
       if (platform === "headless") args.push("--ozone-override-screen-size=1280,800");
       if (!vsix) args.push(`--extensionDevelopmentPath=${process.cwd()}`);
-      editor = launch(executable, [...args, workspace], env);
+      const target = additionalFolders.length ? workspaceFile : workspace;
+      editor = launch(executable, [...args, target], env);
       const launched = editor;
       const url = await Promise.race([
         until(

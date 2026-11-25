@@ -154,11 +154,33 @@ export class ChatSession {
     }
   }
 
-  /** 提交提问；返回 Pi 是否接受，轮次结束仍由事件报告。 */
-  async submitPrompt(text: string): Promise<boolean> {
+  /** 准备文件时先占住会话，轮次开始后仍由 Pi 报告何时结算。 */
+  async submitPrompt(text: string, prepare?: () => Promise<string | undefined>): Promise<boolean> {
     const connection = this.connection;
     if (!connection || this.acceptingPrompt || this.status.phase !== "idle" || !text.trim())
       return false;
+    if (prepare) {
+      const sessionId = this.status.session?.id;
+      this.setPhase("working");
+      let prepared: string | undefined;
+      try {
+        const next = await prepare();
+        if (
+          this.connection === connection &&
+          this.status.session?.id === sessionId &&
+          !this.activeRun &&
+          !this.dialogs.size
+        ) {
+          prepared = next;
+        }
+      } finally {
+        if (prepared === undefined && this.connection === connection) {
+          this.setPhase(this.activeRun ? "running" : "idle");
+        }
+      }
+      if (prepared === undefined) return false;
+      text = prepared;
+    }
     this.setPhase("running");
     this.emitEntry(this.transcript.append("user", text));
     // 先占住接受流程，紧接着到达的「停止」必须等它结算。

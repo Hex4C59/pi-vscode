@@ -1,6 +1,6 @@
 # 功能地图
 
-每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/sidebar.test.ts`、`tests/e2e/session.test.ts`、`tests/e2e/sidebarDraft.test.ts`、`tests/e2e/sidebarSettings.test.ts` 和 `tests/e2e/writeApproval.test.ts`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
+每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
 
 侧栏现在是 React 页面：会话控件在顶部，`#settings-open` 打开设置页，模型与推理档位在设置页里选择。
 
@@ -162,3 +162,21 @@
 | --- | --- | --- |
 | 审批等待时点击「停止」 | `#stop`、`#interaction` | 关闭审批并提示已停止，磁盘内容保持原样 |
 | 发出下一条提问 | `#prompt`、`.assistant` | Pi 回复新提问 |
+
+## E2E-17 用 `@` 引用文件并批准编辑
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 在句中输入 `@` 查询，按上下键和 Enter 选中文件 | `#prompt`、`#file-candidates`、`#file-references` | 高亮随方向键移动。选中后只替换查询，保留两侧文字和光标位置，模型尚未收到提问 |
+| 按 Esc 关闭候选，继续输入后用鼠标选中另一文件，再移除它 | `#file-candidates`、`#file-references` | 只剩第一个文件引用 |
+| 更新并保存引用文件，再提交问题 | `#send`、`model-request.json` | 模型收到问题、保留的相对路径和最新文本。成功回执清空未再编辑的草稿与引用 |
+| 查看 Diff 并批准编辑 | `#write-preview`、`#write-allow` | 批准前磁盘保留原文，批准后与预览一致 |
+
+## E2E-18 在多根工作区恢复引用并重试
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 搜索在两个工作区根目录都存在的文件 | `#file-candidates` | 候选只有 Pi 根目录中的文件 |
+| 选中文件后删除它，再点击发送 | `#prompt-error`、`#prompt`、`#file-references` | 错误显示相对路径，草稿与引用保留，模型没有收到请求 |
+| 收起重开侧栏，重建文件并重试 | `#file-references`、`model-request.json` | 恢复同一份草稿与引用。重试使用重建后的文件文本，接受后两者清空 |
+| 再选一次文件并重载窗口 | `#prompt`、`#file-references` | 草稿文字恢复，文件需重新选择 |

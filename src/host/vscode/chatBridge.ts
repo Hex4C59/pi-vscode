@@ -1,14 +1,16 @@
 // 页面桥接：把页面动作转给会话，快照与私有回执只送回发起绑定。
-import type {
-  HostToWebview,
-  SidebarModel,
-  SidebarSettingsCandidates,
-  SidebarSnapshot,
-  WebviewToHost,
+import {
+  maxFileReferences,
+  type HostToWebview,
+  type SidebarModel,
+  type SidebarSettingsCandidates,
+  type SidebarSnapshot,
+  type WebviewToHost,
 } from "../../contracts/sidebar";
 import type { AgentCommand, AgentWritePreview } from "../../session/agentPort";
 import type { ChatSession } from "../../session/chatSession";
 import type { SessionSummary } from "../../session/sessionHistory";
+import type { FileReferences } from "./attachments";
 
 // 命令列表里只写来源，不把 Pi 的 scope 原词直接漏到界面上。
 const commandScopeText: Record<AgentCommand["sourceInfo"]["scope"], string> = {
@@ -117,6 +119,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
             void dependencies.pickCommand();
             return;
           // 工作台入口由宿主绑定处理，纯桥接不参与。
+          case "search_files":
           case "stop":
           case "new_session":
           case "pick_session":
@@ -159,6 +162,7 @@ export interface ChatHostWorkbench {
 
 export interface ChatHostDependencies extends ChatHostWorkbench {
   session: ChatSession;
+  attachments: FileReferences | undefined;
   /** 读取当前编辑器选区；没有可用选区时返回 undefined。 */
   attachSelection(): string | undefined;
   openPiTerminal(): void;
@@ -177,12 +181,14 @@ function isRequestId(value: unknown): value is string {
 
 /** 组装宿主：页面动作先校验字段，再交给会话或工作台。 */
 export function createChatHost(dependencies: ChatHostDependencies) {
-  const { session } = dependencies;
+  const { session, attachments } = dependencies;
+  const scopeId = attachments?.scopeId ?? "";
   return {
     /** 为一次页面加载建立绑定。 */
     bind(post: (message: HostToWebview) => void): ChatBridgeBinding {
       let alive = true;
       let ready = false;
+      let search: AbortController | undefined;
       let unsubscribe: (() => void) | undefined;
       const send = (message: HostToWebview) => {
         if (alive) post(message);
@@ -215,16 +221,71 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         if (text) send({ type: "draft", text, append: true });
       };
 
+      const submit = ({ requestId, text, fileIds }: Extract<WebviewToHost, { type: "prompt" }>) => {
+        if (!isRequestId(requestId) || typeof text !== "string") return;
+        if (!Array.isArray(fileIds) || !fileIds.every(isRequestId)) {
+          send({ type: "prompt_result", requestId, accepted: false, error: "文件引用无效。" });
+          return;
+        }
+        if (fileIds.length > maxFileReferences) {
+          send({
+            type: "prompt_result",
+            requestId,
+            accepted: false,
+            error: `一次最多引用 ${maxFileReferences} 个文件。`,
+          });
+          return;
+        }
+        const prepare = fileIds.length
+          ? async () => {
+              if (!attachments) throw new Error("请先打开 Pi 使用的工作区文件夹。");
+              const prepared = await attachments.preparePrompt(text, fileIds);
+              // 页面已销毁时，原页面无法再看到这次提交的接受结果。
+              return alive ? prepared : undefined;
+            }
+          : undefined;
+        void session.submitPrompt(text, prepare).then(
+          (accepted) => send({ type: "prompt_result", requestId, accepted }),
+          (error: Error) =>
+            send({ type: "prompt_result", requestId, accepted: false, error: error.message }),
+        );
+      };
+
+      const searchFiles = (message: Extract<WebviewToHost, { type: "search_files" }>) => {
+        if (
+          !attachments ||
+          message.scopeId !== scopeId ||
+          !isRequestId(message.requestId) ||
+          typeof message.query !== "string" ||
+          /\s/u.test(message.query)
+        )
+          return;
+        search?.abort();
+        const controller = new AbortController();
+        search = controller;
+        const reply = {
+          type: "file_search_result",
+          requestId: message.requestId,
+          scopeId,
+        } as const;
+        void attachments.search(message.query, controller.signal).then(
+          (items) => {
+            if (!controller.signal.aborted) send({ ...reply, items });
+          },
+          () => {
+            if (!controller.signal.aborted) send({ ...reply, error: "无法搜索工作区文件。" });
+          },
+        );
+      };
+
       const dispatch = (message: WebviewToHost) => {
         switch (message.type) {
           case "ready":
-            if (ready) {
-              // React 严格模式会重建通道；重复 ready 补一份当前快照即可。
-              send({ type: "snapshot", ...session.getSnapshot() });
-              return;
-            }
-            ready = true;
             send({ type: "snapshot", ...session.getSnapshot() });
+            send({ type: "file_reference_scope", scopeId });
+            // React 严格模式会重建通道，重复 ready 只补当前状态。
+            if (ready) return;
+            ready = true;
             unsubscribe = session.subscribe((update) => send(update as HostToWebview));
             // 已有连接时 connect 会直接返回，这里补一次状态确保页面拿到最新可用性。
             void session
@@ -232,12 +293,10 @@ export function createChatHost(dependencies: ChatHostDependencies) {
               .then(() => send({ type: "status", status: session.getSnapshot().status }));
             return;
           case "prompt":
-            if (!isRequestId(message.requestId) || typeof message.text !== "string") return;
-            void session
-              .submitPrompt(message.text)
-              .then((accepted) =>
-                send({ type: "prompt_result", requestId: message.requestId, accepted }),
-              );
+            submit(message);
+            return;
+          case "search_files":
+            searchFiles(message);
             return;
           case "read_settings":
             if (!isRequestId(message.requestId)) return;
@@ -326,6 +385,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
       const dispose = () => {
         if (!alive) return;
         alive = false;
+        search?.abort();
         unsubscribe?.();
         unsubscribe = undefined;
       };

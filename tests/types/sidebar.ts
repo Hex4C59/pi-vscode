@@ -22,6 +22,13 @@ export const hostMessages: HostToWebview[] = [
   { type: "status", status: { ...status, thinkingLevel: "medium" } },
   { type: "draft", text: "选中的文本", append: true },
   { type: "prompt_result", requestId: "request-1", accepted: true },
+  { type: "file_reference_scope", scopeId: "files-a" },
+  {
+    type: "file_search_result",
+    requestId: "search-1",
+    scopeId: "files-a",
+    items: [{ id: "host-file", path: "README.md" }],
+  },
   {
     type: "settings_result",
     requestId: "request-2",
@@ -48,13 +55,16 @@ export const hostMessages: HostToWebview[] = [
 
 export const webviewMessages: WebviewToHost[] = [
   { type: "ready" },
-  { type: "prompt", requestId: "request-1", text: "你好" },
+  { type: "prompt", requestId: "request-1", text: "你好", fileIds: ["host-file"] },
+  { type: "search_files", requestId: "search-1", scopeId: "files-a", query: "readme" },
   { type: "read_settings", requestId: "request-2" },
   { type: "set_model", requestId: "request-3", model },
   { type: "set_thinking_level", requestId: "request-4", level: "low" },
   { type: "dialog", id: "pi-dialog-1", value: null },
   // @ts-expect-error 提问必须携带请求 ID。
-  { type: "prompt", text: "你好" },
+  { type: "prompt", text: "你好", fileIds: [] },
+  // @ts-expect-error 文件引用通过宿主标识传递。
+  { type: "prompt", requestId: "invalid", text: "你好", fileIds: [{ path: "/tmp/file" }] },
   // @ts-expect-error 设置请求必须携带请求 ID。
   { type: "read_settings" },
 ];

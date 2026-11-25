@@ -2,10 +2,30 @@
 import * as vscode from "vscode";
 import type { HostToWebview, WebviewToHost } from "../../contracts/sidebar";
 import type { ChatSession } from "../../session/chatSession";
+import { createFileReferences } from "./attachments";
 import { createChangePreview } from "./changePreview";
 import { createChatHost } from "./chatBridge";
 import { chatHtml } from "./chatHtml";
 import { readSelection } from "./selection";
+
+async function findWorkspaceFiles(folder: vscode.WorkspaceFolder, signal: AbortSignal) {
+  const cancellation = new vscode.CancellationTokenSource();
+  const cancel = () => cancellation.cancel();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const pattern = new vscode.RelativePattern(folder, "**/*");
+    const files = await vscode.workspace.findFiles(
+      pattern,
+      undefined,
+      undefined,
+      cancellation.token,
+    );
+    return files.map((file) => file.fsPath);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancellation.dispose();
+  }
+}
 
 /** VS Code 隐藏侧栏时可以销毁页面，会话仍由扩展宿主保留。 */
 export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable {
@@ -28,6 +48,15 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
     this.changePreview = createChangePreview((id) => session.getWritePreview(id));
     this.host = createChatHost({
       session,
+      attachments:
+        folder &&
+        createFileReferences({
+          root: folder.uri.fsPath,
+          findFiles: (signal) => findWorkspaceFiles(folder, signal),
+          owns: (path) =>
+            vscode.workspace.getWorkspaceFolder(vscode.Uri.file(path))?.uri.toString() ===
+            folder.uri.toString(),
+        }),
       showInputBox: async (options) =>
         vscode.window.showInputBox({
           ...options,

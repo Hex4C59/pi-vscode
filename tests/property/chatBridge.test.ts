@@ -248,8 +248,8 @@ test("BRIDGE-P01 快照先于订阅，私有回执只交付仍有效的发起绑
       expect(subscriptions).toBe(2);
       expect(connects).toBe(2);
 
-      request("A", { type: "prompt", requestId: "prompt-a", text: "A 的提问" });
-      request("B", { type: "prompt", requestId: "prompt-b", text: "B 的提问" });
+      request("A", { type: "prompt", requestId: "prompt-a", text: "A 的提问", fileIds: [] });
+      request("B", { type: "prompt", requestId: "prompt-b", text: "B 的提问", fileIds: [] });
       request("A", { type: "read_settings", requestId: "settings-a" });
       request("B", { type: "set_model", requestId: "settings-b", model });
       request("A", { type: "pick_command" });

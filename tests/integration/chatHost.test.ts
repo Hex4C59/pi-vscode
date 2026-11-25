@@ -33,6 +33,7 @@ test("HOST-01 只接受合法动作，选区草稿和快照交给页面", async 
   const vscode = fakeVscode();
   const host = createChatHost({
     session,
+    attachments: undefined,
     ...vscode.api,
     attachSelection: () => "fixture.txt:1-1\n```\nhello\n```",
     openPiTerminal: () => undefined,

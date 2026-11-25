@@ -44,7 +44,7 @@ test("BRIDGE-01 真实会话下先发快照再增量，提问回执只送发起�
     expect(second[0]?.type).toBe("snapshot");
     // 首条是 ready 时的快照，握手完成的快照可以再发一次，但不会重复订阅。
 
-    a.receive({ type: "prompt", requestId: "prompt-a", text: "第一条" });
+    a.receive({ type: "prompt", requestId: "prompt-a", text: "第一条", fileIds: [] });
     await flushIo();
     fixture.connections[0]!.resolvePrompt(true);
     await flushIo();
@@ -70,7 +70,7 @@ test("BRIDGE-01 真实会话下先发快照再增量，提问回执只送发起�
     );
 
     a.dispose();
-    a.receive({ type: "prompt", requestId: "prompt-late", text: "销毁后" });
+    a.receive({ type: "prompt", requestId: "prompt-late", text: "销毁后", fileIds: [] });
     await flushIo();
     expect(first.filter((message) => message.type === "prompt_result")).toHaveLength(1);
     expect(second).not.toContainEqual(

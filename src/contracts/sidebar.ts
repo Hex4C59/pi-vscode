@@ -66,12 +66,23 @@ export interface SidebarSettingsCandidates {
   thinkingLevels: string[];
 }
 
+export const maxFileReferences = 4;
+
+export interface SidebarFileReference {
+  id: string;
+  path: string;
+}
+
 export type HostToWebview =
   | SidebarSnapshot
   | { type: "status"; status: SidebarStatus }
   | { type: "entry"; entry: SidebarEntry }
   | { type: "draft"; text: string; append?: boolean }
-  | { type: "prompt_result"; requestId: string; accepted: boolean }
+  | { type: "prompt_result"; requestId: string; accepted: boolean; error?: string }
+  | { type: "file_reference_scope"; scopeId: string }
+  | ({ type: "file_search_result"; requestId: string; scopeId: string } & (
+      { items: SidebarFileReference[]; error?: never } | { error: string; items?: never }
+    ))
   | ({ type: "settings_result"; requestId: string; sessionId: string } & (
       { ok: true; candidates: SidebarSettingsCandidates } | { ok: false; error: string }
     ));
@@ -89,7 +100,8 @@ export type WebviewToHost =
         | "attach_selection"
         | "open_pi_terminal";
     }
-  | { type: "prompt"; requestId: string; text: string }
+  | { type: "prompt"; requestId: string; text: string; fileIds: string[] }
+  | { type: "search_files"; requestId: string; scopeId: string; query: string }
   | { type: "dialog"; id: string; value: string | boolean | null }
   | { type: "open_write_preview"; id: string }
   | { type: "read_settings"; requestId: string }
