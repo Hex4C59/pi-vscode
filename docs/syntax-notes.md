@@ -269,7 +269,7 @@ function deferred<T>() {
 
 **是什么。** 提问提交后，Pi 的接受结果要回到"发起这次提交的那个页面"。
 
-**什么行为。** 页面发 `prompt { requestId, text, fileIds }` 并记下提交时的草稿版本。宿主只向发起绑定回 `prompt_result { requestId, accepted, error? }`。页面收到匹配的成功回执、且草稿版本没再变化时才清空文字和引用。失败或迟到的回执保留草稿。
+**什么行为。** 页面发 `prompt { requestId, text, referenceIds }` 并记下提交时的草稿版本。宿主只向发起绑定回 `prompt_result { requestId, accepted, error? }`。页面收到匹配的成功回执、且草稿版本没再变化时才清空文字和引用。失败或迟到的回执保留草稿。
 
 **对应代码。** 页面侧 `sidebarState.ts` 的 `submit` / `prompt_result` 分支，宿主侧 `chatBridge.ts` 的提问回执。
 
@@ -296,3 +296,11 @@ function deferred<T>() {
 **什么行为。** 搜索只从 Pi 启动时使用的根目录取候选。发送时重新解析实际路径，确认目标仍在该根目录内，再打开文件读取。绑定用 `AbortController` 取消旧查询，接入层将取消转给 VS Code 的 `CancellationTokenSource`。
 
 **对应代码。** `src/host/vscode/chatView.ts` 调用 VS Code 搜索，`src/host/vscode/attachments.ts` 校验归属、实际路径和文件正文。
+
+## VS Code 的选区和范围
+
+**是什么。** `TextEditor.selection` 有按文档顺序排列的 `start` 和 `end`。行与列从零开始，`end` 指向选中文本之后的位置。
+
+**什么行为。** `TextDocument.getText(selection)` 读取编辑器缓冲区，包含未保存的修改。选到下一行行首时，显示标签的最后一行是实际选中文字的那一行。跳转时 `validateRange` 将记录的位置限制在当前文档范围内，`showTextDocument` 打开文件并选中该范围。
+
+**对应代码。** `src/host/vscode/selection.ts` 捕获文本和坐标，`src/host/vscode/attachments.ts` 签发行号标签，`src/host/vscode/chatView.ts` 打开记录的位置。

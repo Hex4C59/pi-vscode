@@ -8,7 +8,7 @@
 | R-02 RPC 分帧和退出 | `src/host/pi/piRpc.ts`，或影响 RPC 类型与传输的依赖变更 | 跑 `RPC-01`、`RPC-02` 和 `RPC-P01`。分段 UTF-8 按 LF 解析，乱序按 ID 匹配，退出使未完成请求失败并带回 stderr。若影响正常回复路径，追加 `E2E-01`。 | `src/host/pi/piRpc.ts` 的 JSONL 解码与进程退出处理 |
 | R-03 停止、重试和发送状态 | `src/session/chatSession.ts` 的轮次处理、停止或重试，`src/host/pi/piRpc.ts` 的命令链路，或 `src/webview/composer.tsx` 的发送控件 | 跑 `SESSION-01`、`SESSION-02` 和 `E2E-02`。等待 `agent_settled` 才恢复发送，`abort` 排在提问被接受之后，停止后模型连接关闭且可继续提问。 | `src/session/chatSession.ts` 中停止与提问接受的竞争处理 |
 | R-04 侧栏恢复和会话重置 | `src/host/vscode/chatView.ts`、`src/host/vscode/chatHtml.ts`、`src/contracts/sidebar.ts`、`src/session/chatSession.ts` 的快照或新会话、`src/webview/sidebarState.ts` 的草稿或恢复 | 跑 `SESSION-01`、`E2E-03`、`E2E-04` 和 `E2E-13`。收起并重开保留本窗口历史与草稿，新会话清空历史；窗口重载后回到同一条会话，空会话身份不变；提交后编辑又改回原文时，成功回执不清空草稿。 | Webview 回收后的快照握手，`src/host/vscode/chatBridge.ts` 的 `ready`，`src/webview/sidebarState.ts` 的草稿版本 |
-| R-05 选区和工作区边界 | `src/host/vscode/selection.ts` 的选区、路径或工作目录，`src/extension.ts` 或 `package.json` 的工作区信任 | 跑 `E2E-01` 验证允许的选区和真实文件改动。边界逻辑有改动时，手动在多根工作区选中非 Pi 根目录的代码，确认提示出现且草稿未变。在受限工作区检查 Pi 不启动。 | `src/host/vscode/selection.ts` 的工作区归属校验，扩展工作区信任声明 |
+| R-05 选区和工作区边界 | `src/host/vscode/selection.ts`、`attachments.ts`、`chatView.ts` 的选区捕获与跳转，或 `src/extension.ts`、`package.json` 的工作区信任 | 跑 `SELECTION-01/02`、`SELECTION-P01/P02` 和 `E2E-01/19`。点击标签打开记录的范围，多根工作区的另一根会收到拒绝提示。真实模型请求使用未保存的选区快照和发送时的文件正文。修改工作区信任声明时，在受限工作区检查 Pi 不启动。分发用干净 VSIX 跑 `E2E-01/19`。 | [006 验收契约](../increments/006-editor-selection-references/spec.md) |
 | R-06 Markdown 输出 | `src/webview/transcriptView.tsx` 的 Markdown、净化或链接，或 `src/host/vscode/chatHtml.ts` 的内容安全策略 | 跑 `E2E-01` 验证加粗、代码块和远程图片过滤。净化策略有改动时，为受影响的标签或链接增加回归用例，断言页面过滤后的结果。 | Webview 对模型输出应用内容净化 |
 | R-07 扩展命令、待答提示和错误 | `src/session/chatSession.ts` 的 `pickCommand`、待答表或 `extension_error`，`src/host/vscode/chatBridge.ts` 的命令选择器，`src/webview/dialogView.tsx` 的待答区，`src/contracts/sidebar.ts` 的对应动作 | 跑 `AC-01`、`AC-02`、`AC-06`，并确认 `T036`、`T037` 仍通过。项目命令随 Pi 的项目信任出现或消失；同一条提示重复提交只写一帧、只出一条结果；失败命令显示带来源的错误，之后仍能提问。 | `tests/e2e/sidebar.test.ts` 的 `AC-01`～`AC-06` 与两次红灯修正 |
 | R-09 模型与推理档位 | `src/session/chatSession.ts` 的设置方法、`src/host/pi/piAgent.ts` 的档位映射、`src/webview/settingsView.tsx`、`src/webview/sidebarState.ts` 的候选匹配 | 跑 `SETTINGS-01`、`SIDEBAR-P01`、`E2E-12`。候选来自当前连接，未知模型或档位不写 Pi；忙时拒绝第二次设置；失败保留确认值；换模型后以 Pi 的 `get_state` 为准；旧会话回执不改当前候选。 | `tests/integration/chatSession.test.ts` 与 `tests/property/sidebarState.test.ts` |
@@ -18,7 +18,7 @@
 
 选择示例。修改 `src/host/pi/piRpc.ts` 的分帧实现时选 R-02。修改 `src/webview/sidebarState.ts` 的草稿恢复时选 R-04，修改 Markdown 则选 R-06。修改 `package.json` 的侧栏注册或打包脚本时选 R-01。修改会话启动参数、`workspaceState` 或切换流程时选 R-08。
 
-用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`；`LAUNCH-01/02` 在 `tests/integration/piLauncher.test.ts`；`SESSION-01`～`SESSION-06`、`HISTORY-01`、`TRANSCRIPT-01` 在 `tests/integration/chatSession.test.ts`、`piSessionHistory.test.ts`、`transcript.test.ts`；属性在 `tests/property/chatSession.test.ts` 和 `transcript.test.ts`；`E2E-01/02/03` 与桌面验收 `AC-01`～`AC-06` 在 `tests/e2e/sidebar.test.ts`，`E2E-04`～`E2E-09`、`E2E-11` 在 `tests/e2e/session.test.ts`；对话框真实 Pi 帧计数在 `tests/integration/piExtensionDialogs.test.ts`。文件引用的集成、属性与桌面用例在各自目录的 `fileReferences.test.ts`。
+用例位置：`RPC-01`、`RPC-02` 在 `tests/integration/piRpc.test.ts`，`RPC-P01` 在 `tests/property/piRpc.test.ts`；`LAUNCH-01/02` 在 `tests/integration/piLauncher.test.ts`；`SESSION-01`～`SESSION-06`、`HISTORY-01`、`TRANSCRIPT-01` 在 `tests/integration/chatSession.test.ts`、`piSessionHistory.test.ts`、`transcript.test.ts`；属性在 `tests/property/chatSession.test.ts` 和 `transcript.test.ts`；`E2E-01/02/03` 与桌面验收 `AC-01`～`AC-06` 在 `tests/e2e/sidebar.test.ts`，`E2E-04`～`E2E-09`、`E2E-11` 在 `tests/e2e/session.test.ts`；对话框真实 Pi 帧计数在 `tests/integration/piExtensionDialogs.test.ts`。文件引用的集成、属性与桌面用例在各自目录的 `fileReferences.test.ts`。混合选区引用在各自目录的 `selectionReferences.test.ts`。
 
 ## 属性测试
 
@@ -38,3 +38,4 @@
 | R-10 审批请求关联 | 生成合法的审批 ID、原文与拟写内容。重开页面并插入未知、重复或已结算 ID 的打开预览与应答动作。生成批准、拒绝、工具结束、停止和断开的顺序。 | 新页面恢复正在等待的请求。当前预览和原始 ID 一致。失效请求不能打开预览或发送应答。 |
 | R-11 文件候选和提问回执 | 生成合法的 Unicode 草稿、查询范围、引用列表和乱序结果，加入光标移动、编辑、关闭和工作区变化。 | 只有当前查询的结果可显示和选择，替换仅影响查询范围。只有匹配且未再编辑的成功提问清空文字与引用。 |
 | R-11 文件正文 | 生成含 Unicode、换行和连续反引号的文本与相对路径，按选择顺序组成一次提问。 | 能逐项读回原问题、路径和完整正文，文件顺序同提交。 |
+| R-05 混合引用 | 生成同一行与多行选区、行首和行内的结束位置、正文与提交回执。加入其他宿主的选区和草稿修改。 | 标签计入实际选中的行，正文按提交顺序完整保留。只有同一宿主的选区可加入草稿，匹配且未再编辑的成功回执才清理文字与两种引用。 |

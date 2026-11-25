@@ -253,7 +253,7 @@ textarea {
   overflow-wrap: anywhere;
 }
 #file-candidates,
-.file-references {
+.references {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -276,13 +276,13 @@ textarea {
 #file-candidates li:hover:not([aria-selected="true"]) {
   background: var(--vscode-list-hoverBackground);
 }
-.file-references {
+.references {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   margin-bottom: 6px;
 }
-.file-references li {
+.references li {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -292,12 +292,18 @@ textarea {
   border-radius: 4px;
   background: var(--vscode-editorWidget-background);
 }
-.file-references span {
+.reference-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.file-references button {
+button.quiet.reference-label {
+  padding: 0;
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
+}
+.references .remove-reference {
   flex-shrink: 0;
   padding: 0 5px;
 }

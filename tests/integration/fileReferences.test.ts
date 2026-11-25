@@ -1,28 +1,16 @@
 // 文件引用集成用例：用临时目录和可控 Pi 连接检查文件范围与提交准备。
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { setImmediate as flushIo } from "node:timers/promises";
 import { afterEach, expect, test, vi } from "vitest";
-import type { HostToWebview, WebviewToHost } from "../../src/contracts/sidebar";
+import type { HostToWebview } from "../../src/contracts/sidebar";
+import { createAttachments, type Attachments } from "../../src/host/vscode/attachments";
 import { createChatHost } from "../../src/host/vscode/chatBridge";
 import { ChatSession } from "../../src/session/chatSession";
 import { createSettingsFixture } from "../fixtures/settingsSession";
 
-interface References {
-  scopeId: string;
-  search(query: string, signal: AbortSignal): Promise<Array<{ id: string; path: string }>>;
-  preparePrompt(text: string, fileIds: string[]): Promise<string>;
-}
-
-interface ReferencesModule {
-  createFileReferences(options: {
-    root: string;
-    findFiles(signal: AbortSignal): Promise<string[]>;
-    owns(path: string): boolean;
-  }): References;
-}
+type FileOperations = Pick<Attachments, "scopeId" | "search" | "preparePrompt">;
 
 const temporary: string[] = [];
 afterEach(async () => {
@@ -70,20 +58,15 @@ async function filesFixture() {
   return { root, files, many, boundaryText, nested };
 }
 
-async function fileReferences(fixture: Awaited<ReturnType<typeof filesFixture>>) {
-  const modulePath = "../../src/host/vscode/attachments";
-  expect(existsSync(resolve("src/host/vscode/attachments.ts")), "宿主应提供文件引用入口").toBe(
-    true,
-  );
-  const { createFileReferences } = await vi.importActual<ReferencesModule>(modulePath);
-  return createFileReferences({
+function fileReferences(fixture: Awaited<ReturnType<typeof filesFixture>>) {
+  return createAttachments({
     root: fixture.root,
     findFiles: async () => [...fixture.many.slice().reverse(), ...Object.values(fixture.files)],
     owns: (path) => !path.startsWith(fixture.nested + "/"),
   });
 }
 
-async function findOne(references: References, query: string) {
+async function findOne(references: FileOperations, query: string) {
   const items = await references.search(query, new AbortController().signal);
   expect(items).toHaveLength(1);
   return items[0]!;
@@ -91,7 +74,7 @@ async function findOne(references: References, query: string) {
 
 test("FILES-01 搜索仅交付根目录文件，发送重新读盘并校验文本上限", async () => {
   const fixture = await filesFixture();
-  const references = await fileReferences(fixture);
+  const references = fileReferences(fixture);
   const { files, boundaryText } = fixture;
   const signal = new AbortController().signal;
   expect(await references.search("a-folder", signal)).toEqual([]);
@@ -142,7 +125,7 @@ test("FILES-01 搜索仅交付根目录文件，发送重新读盘并校验文�
 
 test.skipIf(process.platform === "win32")("FILES-01 搜索和发送都拒绝指向根外的链接", async () => {
   const fixture = await filesFixture();
-  const references = await fileReferences(fixture);
+  const references = fileReferences(fixture);
   const { files } = fixture;
   await symlink(files.external, files.outsideLink);
   const chosen = await findOne(references, "draft");
@@ -154,7 +137,7 @@ test.skipIf(process.platform === "win32")("FILES-01 搜索和发送都拒绝指�
   expect(await references.search("draft", new AbortController().signal)).toEqual([]);
 });
 
-function createFixture(attachments: References) {
+function createFixture(attachments: FileOperations) {
   const sent: string[] = [];
   const fixture = createSettingsFixture((text) => sent.push(text));
   const session = new ChatSession({
@@ -165,8 +148,9 @@ function createFixture(attachments: References) {
   });
   const deps = {
     session,
-    attachments,
-    attachSelection: () => undefined,
+    attachments: { ...attachments, addSelection: vi.fn(), locateSelection: vi.fn() },
+    readSelection: () => undefined,
+    openSelection: async () => {},
     openPiTerminal: () => {},
     openWritePreview: async () => {},
     showInputBox: async () => undefined,
@@ -175,22 +159,16 @@ function createFixture(attachments: References) {
   };
   const host = createChatHost(deps);
   const bind = () => {
-    const messages: unknown[] = [];
-    const binding = host.bind((message: HostToWebview) => messages.push(message));
+    const messages: HostToWebview[] = [];
+    const binding = host.bind((message) => messages.push(message));
     return {
       binding,
       messages,
-      prompt(requestId: string, text = "请核对文件", fileIds = ["host-file"]) {
-        const message = { type: "prompt", requestId, text, fileIds } as const;
-        binding.receive(message);
+      prompt(requestId: string, text = "请核对文件", referenceIds = ["host-file"]) {
+        binding.receive({ type: "prompt", requestId, text, referenceIds });
       },
       search(requestId: string, scopeId = "workspace-files") {
-        binding.receive({
-          type: "search_files",
-          requestId,
-          scopeId,
-          query: "sample",
-        } as unknown as WebviewToHost);
+        binding.receive({ type: "search_files", requestId, scopeId, query: "sample" });
       },
     };
   };
@@ -207,7 +185,7 @@ function createFixture(attachments: References) {
 }
 
 const scopeId = "workspace-files";
-const reference = { id: "host-file", path: "sample.txt" };
+const reference = { kind: "file", id: "host-file", path: "sample.txt" } as const;
 
 test("FILES-02 候选只回发起绑定，新查询和解绑取消旧查询", async () => {
   const searches: Array<{ signal: AbortSignal; resolve: (items: [typeof reference]) => void }> = [];
@@ -222,7 +200,7 @@ test("FILES-02 候选只回发起绑定，新查询和解绑取消旧查询", as
   try {
     a.binding.receive({ type: "ready" });
     b.binding.receive({ type: "ready" });
-    expect(a.messages).toContainEqual({ type: "file_reference_scope", scopeId });
+    expect(a.messages).toContainEqual({ type: "reference_scope", scopeId });
     a.search("wrong-scope", "other-workspace");
     expect(searches).toHaveLength(0);
     a.search("old");
@@ -232,11 +210,9 @@ test("FILES-02 候选只回发起绑定，新查询和解绑取消旧查询", as
     searches[1]!.resolve([reference]);
     searches[0]!.resolve([reference]);
     await flushIo();
-    expect(
-      a.messages.filter(
-        (message) => (message as HostToWebview).type === ("file_search_result" as string),
-      ),
-    ).toEqual([{ type: "file_search_result", requestId: "new", scopeId, items: [reference] }]);
+    expect(a.messages.filter((message) => message.type === "file_search_result")).toEqual([
+      { type: "file_search_result", requestId: "new", scopeId, items: [reference] },
+    ]);
     expect(b.messages).not.toContainEqual(expect.objectContaining({ type: "file_search_result" }));
     a.search("abandoned");
     a.binding.dispose();
@@ -256,8 +232,8 @@ test("FILES-02 读盘期间拒绝第二次提交，失败释放会话并可重�
   const fixture = createFixture({
     scopeId,
     search: async () => [],
-    preparePrompt: (_text, fileIds) => {
-      expect(fileIds).toEqual([reference.id]);
+    preparePrompt: (_text, referenceIds) => {
+      expect(referenceIds).toEqual([reference.id]);
       return read.promise;
     },
   });

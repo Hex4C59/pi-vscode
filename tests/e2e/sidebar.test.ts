@@ -47,24 +47,25 @@ import { until } from "./cdp";
 import { scenario, type ScenarioOptions } from "./scenario";
 
 scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, desktop, step }) => {
-  await step("选中编辑器文本并加入草稿", async () => {
+  await step("选中编辑器文本并加入引用列表", async () => {
     await ui.selectFixture();
     await ui.click("#attach");
-    await until("选区和相对路径进入草稿", () =>
+    await until("侧栏显示行号引用，输入框保持原样", () =>
       ui.view(
-        `d.querySelector('#prompt')?.value.includes('fixture.txt:1-1') && d.querySelector('#prompt').value.includes(${JSON.stringify(originalText)})`,
+        `d.querySelector('#references [data-kind="selection"] button')?.textContent === 'fixture.txt:1' && d.querySelector('#prompt').value === ''`,
       ),
     );
   });
   await step("按 Enter 发送选区和修改请求", async () => {
-    await ui.click("#prompt");
-    await ui.endOfDraft();
-    await ui.type("\n\nE2E 修改文件");
+    await ui.replaceDraft("E2E 修改文件");
     await ui.enter();
     await until("Pi 发送包含选区的请求", () =>
       desktop.model.requests.some(
         ({ role, text }) =>
-          role === "user" && text.includes("E2E 修改文件") && text.includes(originalText),
+          role === "user" &&
+          text.includes("E2E 修改文件") &&
+          text.includes("fixture.txt:1") &&
+          text.includes(originalText),
       ),
     );
   });
@@ -122,6 +123,7 @@ scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, de
     );
     expect(await ui.view(`d.querySelector('.assistant img') === null`)).toBe(true);
     expect(await ui.view(`d.querySelector('#prompt')?.value`)).toBe("");
+    expect(await ui.view(`d.querySelector('#references')`)).toBeNull();
     // 收起工具卡后回到底部，结束截图才能同时看到回复和输入区。
     await ui.view(
       `(() => { const el = d.querySelector('#conversation'); if (el) el.scrollTop = el.scrollHeight; return true; })()`,

@@ -56,7 +56,7 @@ export type SessionUpdate =
   | { type: "snapshot"; entries: TranscriptEntry[]; status: SessionStatus }
   | { type: "status"; status: SessionStatus }
   | { type: "entry"; entry: TranscriptEntry }
-  | { type: "draft"; text: string; append?: boolean };
+  | { type: "draft"; text: string };
 
 /** 手动可控的 Promise；用于先占住提问接受流程再发起 RPC。 */
 function deferred<T>() {

@@ -9,11 +9,11 @@
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
 | 按 Ctrl+Shift+P（macOS 为 Cmd+Shift+P），运行 `Pi: 打开侧栏` | Secondary Side Bar、Pi、会话控件 `#session` | Pi 位于辅助侧栏，会话控件可用且带会话 ID |
-| 在资源管理器打开 `fixture.txt`，按 Ctrl+A 或 Cmd+A，点击「＋ 选区」 | 编辑器、`#attach`、`#prompt` | 草稿含 `fixture.txt:1-1` 和选中的文本 |
-| 输入 `E2E 修改文件` 后按 Enter | `#prompt` | 实际模型请求含改动描述和选区 |
+| 在资源管理器打开 `fixture.txt`，按 Ctrl+A 或 Cmd+A，点击「＋ 选区」 | 编辑器、`#attach`、`#references`、`#prompt` | 列表显示 `fixture.txt:1`，输入框仍是原文字 |
+| 输入 `E2E 修改文件` 后按 Enter | `#prompt` | 实际模型请求含改动描述、行号标签和选中正文 |
 | 选择「查看 Diff」，审阅后点击「允许」 | `#interaction`、`#write-preview`、只读 Diff、`#write-allow` | Pi 的 `edit` 等待审批。Diff 展示原文与拟写文本，磁盘文件在允许前保持原文 |
 | 展开 edit 工具记录 | `.tool summary`、完成标记 `[data-status="done"]` | 卡片显示完成和目标路径，磁盘文件变为 `edited through Pi` |
-| 等待回复 | `.assistant`、`#prompt` | 显示加粗文本和代码块，草稿清空，远程图片不渲染 |
+| 等待回复 | `.assistant`、`#prompt`、`#references` | 显示加粗文本和代码块，草稿与引用清空，远程图片不渲染 |
 
 ## E2E-02 停止流式回复后继续提问
 
@@ -167,8 +167,8 @@
 
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
-| 在句中输入 `@` 查询，按上下键和 Enter 选中文件 | `#prompt`、`#file-candidates`、`#file-references` | 高亮随方向键移动。选中后只替换查询，保留两侧文字和光标位置，模型尚未收到提问 |
-| 按 Esc 关闭候选，继续输入后用鼠标选中另一文件，再移除它 | `#file-candidates`、`#file-references` | 只剩第一个文件引用 |
+| 在句中输入 `@` 查询，按上下键和 Enter 选中文件 | `#prompt`、`#file-candidates`、`#references` | 高亮随方向键移动。选中后只替换查询，保留两侧文字和光标位置，模型尚未收到提问 |
+| 按 Esc 关闭候选，继续输入后用鼠标选中另一文件，再移除它 | `#file-candidates`、`#references` | 只剩第一个文件引用 |
 | 更新并保存引用文件，再提交问题 | `#send`、`model-request.json` | 模型收到问题、保留的相对路径和最新文本。成功回执清空未再编辑的草稿与引用 |
 | 查看 Diff 并批准编辑 | `#write-preview`、`#write-allow` | 批准前磁盘保留原文，批准后与预览一致 |
 
@@ -177,6 +177,16 @@
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
 | 搜索在两个工作区根目录都存在的文件 | `#file-candidates` | 候选只有 Pi 根目录中的文件 |
-| 选中文件后删除它，再点击发送 | `#prompt-error`、`#prompt`、`#file-references` | 错误显示相对路径，草稿与引用保留，模型没有收到请求 |
-| 收起重开侧栏，重建文件并重试 | `#file-references`、`model-request.json` | 恢复同一份草稿与引用。重试使用重建后的文件文本，接受后两者清空 |
-| 再选一次文件并重载窗口 | `#prompt`、`#file-references` | 草稿文字恢复，文件需重新选择 |
+| 选中文件后删除它，再点击发送 | `#prompt-error`、`#prompt`、`#references` | 错误显示相对路径，草稿与引用保留，模型没有收到请求 |
+| 收起重开侧栏，重建文件并重试 | `#references`、`model-request.json` | 恢复同一份草稿与引用。重试使用重建后的文件文本，接受后两者清空 |
+| 再选一次文件并重载窗口 | `#prompt`、`#references` | 草稿文字恢复，文件需重新选择 |
+
+## E2E-19 跳转到选区并与文件一起发送
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 在编辑器修改两行且保留为未保存状态，选中后点「＋ 选区」 | 编辑器、`#attach`、`#references` | 显示 `selected.txt:2-3`，草稿原文保留 |
+| 在另一根目录的文档中尝试添加，然后点击原选区引用 | 工作台通知、引用按钮、编辑器状态栏 | 其他根的选区被拒绝。点击标签回到原文件并选中记录的范围 |
+| 编辑选区后再次添加，再移除第二份选区并添加 `@` 文件 | `#references`、`#file-candidates` | 第一份选区仍在文件引用之前 |
+| 删除引用文件后发送，收起重开侧栏 | `#prompt-error`、`#prompt`、`#references` | 显示文件读取错误，模型没有请求，重开后两项引用与草稿可用 |
+| 重建文件并再次发送，随后重新选择引用并重载窗口 | `model-request.json`、`#prompt`、`#references` | 模型收到添加时的未保存选区与重建后的文件正文，接受后草稿与引用清空。重载后保留重新输入的草稿文字 |

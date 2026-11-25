@@ -19,18 +19,18 @@ const diagnosticText = {
 export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   const [state, dispatch] = useReducer(sidebarReducer, api, (webview) => {
     const saved = webview.getState();
-    return createSidebarState(saved?.draft, saved?.fileScope, saved?.fileReferences);
+    return createSidebarState(saved?.draft, saved?.referenceScope, saved?.references);
   });
   const [showSettings, setShowSettings] = useState(false);
   const [pendingSetting, setPendingSetting] = useState<string | undefined>();
   const nextId = useRef(0);
-  const { draft, fileScope, fileReferences, fileSearch } = state;
+  const { draft, referenceScope, references, fileSearch } = state;
 
   useEffect(() => createSidebarChannel(api, dispatch), [api]);
 
   useEffect(() => {
-    api.setState({ draft, fileScope, fileReferences });
-  }, [api, draft, fileScope, fileReferences]);
+    api.setState({ draft, referenceScope, references });
+  }, [api, draft, referenceScope, references]);
 
   useEffect(() => {
     if (!fileSearch || fileSearch.items || fileSearch.error) return;
@@ -51,13 +51,13 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
       type: "prompt",
       requestId: id,
       text: draft,
-      fileIds: fileReferences.map(({ id }) => id),
+      referenceIds: references.map(({ id }) => id),
     });
   };
 
   const searchFiles = (query: FileReferenceQuery) => {
-    if (fileScope)
-      dispatch({ type: "file_search", requestId: requestId(), scopeId: fileScope, query });
+    if (referenceScope)
+      dispatch({ type: "file_search", requestId: requestId(), scopeId: referenceScope, query });
   };
 
   const closeFileSearch = () => dispatch({ type: "close_file_search" });
@@ -188,14 +188,15 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             draft={draft}
             canSend={state.status.actions.canPrompt && !state.pendingPrompt}
             canStop={state.status.actions.canStop}
-            fileReferences={fileReferences}
+            references={references}
             fileSearch={fileSearch}
             promptError={state.promptError}
             onDraftChange={(text) => dispatch({ type: "edit", text })}
             onFileQuery={searchFiles}
             onCloseFileSearch={closeFileSearch}
             onChooseFile={(requestId, id) => dispatch({ type: "choose_file", requestId, id })}
-            onRemoveFile={(id) => dispatch({ type: "remove_file", id })}
+            onOpenReference={(id) => send({ type: "open_reference", id })}
+            onRemoveReference={(id) => dispatch({ type: "remove_reference", id })}
             onSubmit={submit}
             onStop={() => send({ type: "stop" })}
           />

@@ -1,6 +1,6 @@
 // 输入区：管理光标处的文件候选，保留输入法和提问的键盘操作。
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { SidebarFileReference } from "../contracts/sidebar";
+import { referenceLabel, type SidebarReference } from "../contracts/sidebar";
 import {
   getFileReferenceQuery,
   sameFileReferenceQuery,
@@ -24,14 +24,15 @@ type ComposerProps = {
   draft: string;
   canSend: boolean;
   canStop: boolean;
-  fileReferences: SidebarFileReference[];
+  references: SidebarReference[];
   fileSearch?: FileSearch;
   promptError?: string;
   onDraftChange(draft: string): void;
   onFileQuery(query: FileReferenceQuery): void;
   onCloseFileSearch(): void;
   onChooseFile(requestId: string, id: string): void;
-  onRemoveFile(id: string): void;
+  onOpenReference(id: string): void;
+  onRemoveReference(id: string): void;
   onSubmit(): void;
   onStop(): void;
 };
@@ -45,14 +46,15 @@ export function Composer({
   draft,
   canSend,
   canStop,
-  fileReferences,
+  references,
   fileSearch,
   promptError,
   onDraftChange,
   onFileQuery,
   onCloseFileSearch,
   onChooseFile,
-  onRemoveFile,
+  onOpenReference,
+  onRemoveReference,
   onSubmit,
   onStop,
 }: ComposerProps) {
@@ -114,21 +116,38 @@ export function Composer({
         if (sendEnabled) onSubmit();
       }}
     >
-      {fileReferences.length ? (
-        <ul id="file-references" className="file-references" aria-label="文件引用">
-          {fileReferences.map(({ id, path }) => (
-            <li key={id} data-path={path}>
-              <span title={path}>{path}</span>
-              <button
-                type="button"
-                className="quiet"
-                aria-label={`移除引用 ${path}`}
-                onClick={() => onRemoveFile(id)}
-              >
-                ×
-              </button>
-            </li>
-          ))}
+      {references.length ? (
+        <ul id="references" className="references" aria-label="引用">
+          {references.map((reference) => {
+            const { id, kind, path } = reference;
+            const label = referenceLabel(reference);
+            return (
+              <li key={id} data-kind={kind} data-path={path}>
+                {kind === "selection" ? (
+                  <button
+                    type="button"
+                    className="quiet reference-label"
+                    title={label}
+                    onClick={() => onOpenReference(id)}
+                  >
+                    {label}
+                  </button>
+                ) : (
+                  <span className="reference-label" title={label}>
+                    {label}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="quiet remove-reference"
+                  aria-label={`移除引用 ${label}`}
+                  onClick={() => onRemoveReference(id)}
+                >
+                  ×
+                </button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       <div className="composer-input">

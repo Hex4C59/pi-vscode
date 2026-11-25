@@ -1,4 +1,4 @@
-// 宿主契约测试：在工作台替身里验证消息校验、选区草稿和快照交付。
+// 宿主契约测试：在工作台替身里验证消息校验和快照交付。
 import { expect, test, vi } from "vitest";
 import type { HostToWebview, WebviewToHost } from "../../src/contracts/sidebar";
 import { createChatHost } from "../../src/host/vscode/chatBridge";
@@ -22,7 +22,7 @@ function fakeVscode() {
   };
 }
 
-test("HOST-01 只接受合法动作，选区草稿和快照交给页面", async () => {
+test("HOST-01 只接受合法动作并把快照交给页面", async () => {
   const fixture = createSettingsFixture();
   const session = new ChatSession({
     workspace: { name: "fixture", path: "/workspace" },
@@ -35,7 +35,8 @@ test("HOST-01 只接受合法动作，选区草稿和快照交给页面", async 
     session,
     attachments: undefined,
     ...vscode.api,
-    attachSelection: () => "fixture.txt:1-1\n```\nhello\n```",
+    readSelection: () => undefined,
+    openSelection: async () => {},
     openPiTerminal: () => undefined,
     openWritePreview: async () => {},
   });
@@ -55,13 +56,6 @@ test("HOST-01 只接受合法动作，选区草稿和快照交给页面", async 
     binding.receive({ type: "set_model", requestId: "s" } as unknown as WebviewToHost);
     binding.receive({ type: "dialog", value: null } as unknown as WebviewToHost);
     expect(first.filter((message) => message.type === "prompt_result")).toEqual([]);
-
-    binding.receive({ type: "attach_selection" });
-    expect(first).toContainEqual({
-      type: "draft",
-      text: "fixture.txt:1-1\n```\nhello\n```",
-      append: true,
-    });
 
     binding.receive({ type: "rename_session" });
     await new Promise((resolve) => setImmediate(resolve));

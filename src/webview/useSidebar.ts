@@ -1,7 +1,7 @@
 // 页面通道：先监听宿主再发送 ready，声明 Webview 保存的草稿数据。
-import type { HostToWebview, SidebarFileReference, WebviewToHost } from "../contracts/sidebar";
+import type { HostToWebview, SidebarReference, WebviewToHost } from "../contracts/sidebar";
 
-type SavedDraft = { draft: string; fileScope: string; fileReferences: SidebarFileReference[] };
+type SavedDraft = { draft: string; referenceScope: string; references: SidebarReference[] };
 
 /** VS Code 只给消息读写能力，消息监听挂在 window 上。 */
 export interface SidebarWebviewApi {

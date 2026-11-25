@@ -66,20 +66,39 @@ export interface SidebarSettingsCandidates {
   thinkingLevels: string[];
 }
 
-export const maxFileReferences = 4;
+export const maxReferences = 4;
 
 export interface SidebarFileReference {
+  kind: "file";
   id: string;
   path: string;
+}
+
+export interface SidebarSelectionReference {
+  kind: "selection";
+  id: string;
+  path: string;
+  startLine: number;
+  endLine: number;
+}
+
+export type SidebarReference = SidebarFileReference | SidebarSelectionReference;
+
+/** 提问与引用列表使用相同的相对路径和行号标签。 */
+export function referenceLabel(reference: SidebarReference) {
+  if (reference.kind === "file") return reference.path;
+  const { path, startLine, endLine } = reference;
+  return startLine === endLine ? `${path}:${startLine}` : `${path}:${startLine}-${endLine}`;
 }
 
 export type HostToWebview =
   | SidebarSnapshot
   | { type: "status"; status: SidebarStatus }
   | { type: "entry"; entry: SidebarEntry }
-  | { type: "draft"; text: string; append?: boolean }
+  | { type: "draft"; text: string }
   | { type: "prompt_result"; requestId: string; accepted: boolean; error?: string }
-  | { type: "file_reference_scope"; scopeId: string }
+  | { type: "reference_scope"; scopeId: string }
+  | { type: "selection_added"; scopeId: string; reference: SidebarSelectionReference }
   | ({ type: "file_search_result"; requestId: string; scopeId: string } & (
       { items: SidebarFileReference[]; error?: never } | { error: string; items?: never }
     ))
@@ -100,8 +119,9 @@ export type WebviewToHost =
         | "attach_selection"
         | "open_pi_terminal";
     }
-  | { type: "prompt"; requestId: string; text: string; fileIds: string[] }
+  | { type: "prompt"; requestId: string; text: string; referenceIds: string[] }
   | { type: "search_files"; requestId: string; scopeId: string; query: string }
+  | { type: "open_reference"; id: string }
   | { type: "dialog"; id: string; value: string | boolean | null }
   | { type: "open_write_preview"; id: string }
   | { type: "read_settings"; requestId: string }

@@ -20,14 +20,25 @@ export const hostMessages: HostToWebview[] = [
   { type: "snapshot", entries: [{ id: 1, kind: "user", text: "你好" }], status },
   { type: "entry", entry: { id: 1, kind: "user", text: "你好，Pi" } },
   { type: "status", status: { ...status, thinkingLevel: "medium" } },
-  { type: "draft", text: "选中的文本", append: true },
+  { type: "draft", text: "/fixture-command" },
   { type: "prompt_result", requestId: "request-1", accepted: true },
-  { type: "file_reference_scope", scopeId: "files-a" },
+  { type: "reference_scope", scopeId: "files-a" },
+  {
+    type: "selection_added",
+    scopeId: "files-a",
+    reference: {
+      kind: "selection",
+      id: "host-selection",
+      path: "src/file.ts",
+      startLine: 1,
+      endLine: 3,
+    },
+  },
   {
     type: "file_search_result",
     requestId: "search-1",
     scopeId: "files-a",
-    items: [{ id: "host-file", path: "README.md" }],
+    items: [{ kind: "file", id: "host-file", path: "README.md" }],
   },
   {
     type: "settings_result",
@@ -55,16 +66,24 @@ export const hostMessages: HostToWebview[] = [
 
 export const webviewMessages: WebviewToHost[] = [
   { type: "ready" },
-  { type: "prompt", requestId: "request-1", text: "你好", fileIds: ["host-file"] },
+  {
+    type: "prompt",
+    requestId: "request-1",
+    text: "你好",
+    referenceIds: ["host-file", "host-selection"],
+  },
+  { type: "open_reference", id: "host-selection" },
   { type: "search_files", requestId: "search-1", scopeId: "files-a", query: "readme" },
   { type: "read_settings", requestId: "request-2" },
   { type: "set_model", requestId: "request-3", model },
   { type: "set_thinking_level", requestId: "request-4", level: "low" },
   { type: "dialog", id: "pi-dialog-1", value: null },
   // @ts-expect-error 提问必须携带请求 ID。
-  { type: "prompt", text: "你好", fileIds: [] },
-  // @ts-expect-error 文件引用通过宿主标识传递。
-  { type: "prompt", requestId: "invalid", text: "你好", fileIds: [{ path: "/tmp/file" }] },
+  { type: "prompt", text: "你好", referenceIds: [] },
+  // @ts-expect-error 引用通过宿主标识传递。
+  { type: "prompt", requestId: "invalid", text: "你好", referenceIds: [{ path: "/tmp/file" }] },
+  // @ts-expect-error 跳转只接受宿主标识。
+  { type: "open_reference", id: "unknown", path: "/tmp/file" },
   // @ts-expect-error 设置请求必须携带请求 ID。
   { type: "read_settings" },
 ];

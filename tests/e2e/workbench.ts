@@ -92,6 +92,12 @@ export function workbench(cdp: Cdp, page: string) {
   async function openQuickPick(query: string) {
     await until("工作台就绪", () => main(`!!document.querySelector('.monaco-workbench')`));
     const editor = await main<{ x: number; y: number }>(`(() => {
+      const line = [...document.querySelectorAll('.part.editor .view-line')]
+        .find(el => el.checkVisibility());
+      if (line) {
+        const box = line.getBoundingClientRect();
+        return { x: box.x + 1, y: box.y + box.height / 2 };
+      }
       const box = document.querySelector('.part.editor').getBoundingClientRect();
       return { x: box.x + box.width / 2, y: box.y + 8 };
     })()`);
@@ -354,7 +360,9 @@ export function workbench(cdp: Cdp, page: string) {
       page.piNotificationObserver = observer;
       return true;
     })()`);
+    const read = () => main<WorkbenchNotification[]>(`window.piNotifications ?? []`);
     return {
+      read,
       /** 停止记录，返回这段时间弹出的每一条通知。 */
       stop: () =>
         main<WorkbenchNotification[]>(`(() => {
@@ -387,6 +395,12 @@ export function workbench(cdp: Cdp, page: string) {
   function lastPromptResult() {
     return view<PromptResult | undefined>(`d.defaultView.piPromptResults?.at(-1)`);
   }
+
+  const editorSelection = () =>
+    main<{ name: string; position: string }>(`({
+      name: document.querySelector('.part.editor .tab.active .label-name')?.textContent.trim() ?? '',
+      position: document.querySelector('.part.statusbar')?.innerText ?? ''
+    })`);
 
   return {
     view,
@@ -458,6 +472,46 @@ export function workbench(cdp: Cdp, page: string) {
         pane = undefined;
       }
     },
+    /** 从资源管理器打开测试文件并定位到指定行首。 */
+    async openEditorFile(name: string, line = 1) {
+      const row = await until(`资源管理器中的 ${name}`, () =>
+        main<{ x: number; y: number } | undefined>(`(() => {
+          const el = [...document.querySelectorAll('.part.sidebar .monaco-list-row')]
+            .find(item => item.innerText.trim() === ${JSON.stringify(name)});
+          if (!el?.checkVisibility()) return;
+          const box = el.getBoundingClientRect();
+          return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        })()`),
+      );
+      await mouse(row.x, row.y);
+      const location = await until("编辑器显示目标行", () =>
+        main<{ x: number; y: number } | undefined>(`(() => {
+          if (document.querySelector('.part.editor .tab.active .label-name')?.textContent.trim() !== ${JSON.stringify(name)}) return;
+          const el = document.querySelectorAll('.part.editor .view-lines .view-line')[${line - 1}];
+          if (!el?.checkVisibility()) return;
+          const box = el.getBoundingClientRect();
+          return { x: box.x + 1, y: box.y + box.height / 2 };
+        })()`),
+      );
+      await mouse(location.x, location.y);
+      await until("光标在目标行首", async () =>
+        (await editorSelection()).position.includes(`Ln ${line}, Col 1`),
+      );
+    },
+    /** 读取工作台报告的文件名、光标和选中字符数。 */
+    editorSelection,
+    /** 从当前光标用 Shift 和方向键选中若干行。 */
+    async selectEditorLines(count: number, direction: "up" | "down") {
+      for (let i = 0; i < count; i++) {
+        if (direction === "up") await key("ArrowUp", "ArrowUp", 38, 8);
+        else await key("ArrowDown", "ArrowDown", 40, 8);
+      }
+      await until("编辑器显示选区", () =>
+        main(`document.querySelector('.part.statusbar')?.innerText.includes('selected')`),
+      );
+    },
+    /** 把真实输入送给当前文件编辑器，不执行保存。 */
+    typeInEditor: (text: string) => cdp.command("Input.insertText", { text }, page),
     async selectFixture() {
       const row = await until("资源管理器中的 fixture.txt", () =>
         main<{ x: number; y: number } | undefined>(`(() => {

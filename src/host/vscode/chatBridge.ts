@@ -1,6 +1,6 @@
 // 页面桥接：把页面动作转给会话，快照与私有回执只送回发起绑定。
 import {
-  maxFileReferences,
+  maxReferences,
   type HostToWebview,
   type SidebarModel,
   type SidebarSettingsCandidates,
@@ -10,7 +10,8 @@ import {
 import type { AgentCommand, AgentWritePreview } from "../../session/agentPort";
 import type { ChatSession } from "../../session/chatSession";
 import type { SessionSummary } from "../../session/sessionHistory";
-import type { FileReferences } from "./attachments";
+import type { Attachments } from "./attachments";
+import type { SelectionLocation, SelectionSnapshot } from "./selection";
 
 // 命令列表里只写来源，不把 Pi 的 scope 原词直接漏到界面上。
 const commandScopeText: Record<AgentCommand["sourceInfo"]["scope"], string> = {
@@ -125,6 +126,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "pick_session":
           case "rename_session":
           case "attach_selection":
+          case "open_reference":
           case "open_pi_terminal":
           case "open_write_preview":
           case "dialog":
@@ -162,9 +164,11 @@ export interface ChatHostWorkbench {
 
 export interface ChatHostDependencies extends ChatHostWorkbench {
   session: ChatSession;
-  attachments: FileReferences | undefined;
-  /** 读取当前编辑器选区；没有可用选区时返回 undefined。 */
-  attachSelection(): string | undefined;
+  attachments: Attachments | undefined;
+  /** 读取当前编辑器的主选区。 */
+  readSelection(): SelectionSnapshot | undefined;
+  /** 让编辑器聚焦记录的选区位置。 */
+  openSelection(location: SelectionLocation): Promise<void>;
   openPiTerminal(): void;
   openWritePreview(id: string, preview: AgentWritePreview): Promise<void>;
 }
@@ -216,30 +220,54 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         );
       };
 
-      const attachSelection = () => {
-        const text = dependencies.attachSelection();
-        if (text) send({ type: "draft", text, append: true });
+      const showError = (error: Error) => {
+        if (alive) dependencies.showInformationMessage(error.message);
       };
 
-      const submit = ({ requestId, text, fileIds }: Extract<WebviewToHost, { type: "prompt" }>) => {
-        if (!isRequestId(requestId) || typeof text !== "string") return;
-        if (!Array.isArray(fileIds) || !fileIds.every(isRequestId)) {
-          send({ type: "prompt_result", requestId, accepted: false, error: "文件引用无效。" });
+      const attachSelection = () => {
+        const snapshot = dependencies.readSelection();
+        if (!attachments || !snapshot) {
+          dependencies.showInformationMessage("请在 Pi 使用的工作区文件夹中选中一段代码。");
           return;
         }
-        if (fileIds.length > maxFileReferences) {
+        void attachments.addSelection(snapshot).then((reference) => {
+          send({ type: "selection_added", scopeId, reference });
+        }, showError);
+      };
+
+      const openReference = (id: string) => {
+        if (!attachments || !isRequestId(id)) return;
+        void attachments
+          .locateSelection(id)
+          .then((location) => {
+            if (alive) return dependencies.openSelection(location);
+          })
+          .catch(showError);
+      };
+
+      const submit = ({
+        requestId,
+        text,
+        referenceIds,
+      }: Extract<WebviewToHost, { type: "prompt" }>) => {
+        if (!isRequestId(requestId) || typeof text !== "string") return;
+        if (!Array.isArray(referenceIds) || !referenceIds.every(isRequestId)) {
+          send({ type: "prompt_result", requestId, accepted: false, error: "引用无效。" });
+          return;
+        }
+        if (referenceIds.length > maxReferences) {
           send({
             type: "prompt_result",
             requestId,
             accepted: false,
-            error: `一次最多引用 ${maxFileReferences} 个文件。`,
+            error: `一次最多添加 ${maxReferences} 项引用。`,
           });
           return;
         }
-        const prepare = fileIds.length
+        const prepare = referenceIds.length
           ? async () => {
               if (!attachments) throw new Error("请先打开 Pi 使用的工作区文件夹。");
-              const prepared = await attachments.preparePrompt(text, fileIds);
+              const prepared = await attachments.preparePrompt(text, referenceIds);
               // 页面已销毁时，原页面无法再看到这次提交的接受结果。
               return alive ? prepared : undefined;
             }
@@ -282,7 +310,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         switch (message.type) {
           case "ready":
             send({ type: "snapshot", ...session.getSnapshot() });
-            send({ type: "file_reference_scope", scopeId });
+            send({ type: "reference_scope", scopeId });
             // React 严格模式会重建通道，重复 ready 只补当前状态。
             if (ready) return;
             ready = true;
@@ -327,6 +355,9 @@ export function createChatHost(dependencies: ChatHostDependencies) {
           }
           case "attach_selection":
             attachSelection();
+            return;
+          case "open_reference":
+            openReference(message.id);
             return;
           case "rename_session":
             void session.renameSession((current) =>

@@ -17,11 +17,11 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | 入口 | 职责 |
 | --- | --- |
 | [src/extension.ts](src/extension.ts) | 选择第一个工作区文件夹，从 `workspaceState` 读会话目标，组装启动器、会话、历史查询和终端回调。 |
-| [src/host/vscode/chatView.ts](src/host/vscode/chatView.ts) | 注册 Webview 视图，给每个页面建立宿主绑定，并在释放时清理。 |
+| [src/host/vscode/chatView.ts](src/host/vscode/chatView.ts) | 注册 Webview 视图，管理页面绑定，用 VS Code 打开引用的选区位置。 |
 | [src/host/vscode/chatBridge.ts](src/host/vscode/chatBridge.ts) | 校验页面动作，接会话与工作台入口；绑定先发快照、只订阅一次，私有回执只回发起页面。 |
 | [src/host/vscode/chatHtml.ts](src/host/vscode/chatHtml.ts) | 输出带 CSP 的 React 挂载点、样式和脚本地址。 |
-| [src/host/vscode/selection.ts](src/host/vscode/selection.ts) | 按 Pi 工作区根目录读取编辑器选区，生成带行号的草稿片段。 |
-| [src/host/vscode/attachments.ts](src/host/vscode/attachments.ts) | 在 Pi 工作区搜索文件，签发引用标识，在发送时校验路径与文本并拼入提问。 |
+| [src/host/vscode/selection.ts](src/host/vscode/selection.ts) | 从文件编辑器读取主选区的位置和缓冲区文字。 |
+| [src/host/vscode/attachments.ts](src/host/vscode/attachments.ts) | 校验工作区归属，签发文件与选区引用，解析跳转位置并准备提问正文。 |
 | [src/host/vscode/changePreview.ts](src/host/vscode/changePreview.ts) | 根据待答 ID 为此次审批的原文和拟写内容打开只读 Diff。 |
 | [src/session/chatSession.ts](src/session/chatSession.ts) | 持有连接与持久会话目标，管轮次、待答提示、命令和错误条目，向页面发快照与增量。 |
 | [src/session/transcript.ts](src/session/transcript.ts) | 从 Pi 的条目沿活跃分支生成侧栏记录，配对工具调用并按 12,000 字符截断。 |
@@ -36,7 +36,7 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | [src/contracts/sidebar.ts](src/contracts/sidebar.ts) | 定义宿主与 Webview 共用的消息类型，含按请求 ID 匹配的提问、设置和文件候选回执。 |
 | [src/webview/main.tsx](src/webview/main.tsx)、[chatApp.tsx](src/webview/chatApp.tsx) | 取一次 Webview API，用 `createRoot` 挂载，组合会话、记录、设置和输入区。 |
 | [src/webview/sidebarState.ts](src/webview/sidebarState.ts)、[useSidebar.ts](src/webview/useSidebar.ts) | 按 ID 合并记录、推进草稿版本、按请求匹配回执。先装监听再发 ready。 |
-| [src/webview/composer.tsx](src/webview/composer.tsx)、[fileReferenceQuery.ts](src/webview/fileReferenceQuery.ts) | 从光标位置识别 `@` 查询，处理文件候选、引用移除和输入法。 [侧栏样式](media/chat.css) |
+| [src/webview/composer.tsx](src/webview/composer.tsx)、[fileReferenceQuery.ts](src/webview/fileReferenceQuery.ts) | 处理光标处的 `@` 候选、选区跳转、引用移除和输入法。 [侧栏样式](media/chat.css) |
 | [src/webview/transcriptView.tsx](src/webview/transcriptView.tsx)、[dialogView.tsx](src/webview/dialogView.tsx) | 渲染净化后的 Markdown、工具卡片与待答提示。 |
 | [src/webview/sessionPicker.tsx](src/webview/sessionPicker.tsx)、[settingsView.tsx](src/webview/settingsView.tsx) | 顶部会话控件与设置页；操作用性来自会话状态。 |
 
@@ -45,7 +45,7 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 - **Pi 子进程**持有模型上下文。侧栏按 Pi 的设置保存会话，启动时用 `--continue`、`--session` 或 `--session-id` 接续目标；项目扩展由 Pi 按项目信任决定是否加载，命令列表和待答提示都从 RPC 取。
 - **扩展宿主**在 `ChatSession` 中维护侧栏记录、会话身份与标题、轮次、待答对话框和命令选择结果；当前会话目标存在 `workspaceState`。重开侧栏时，页面从宿主快照恢复记录和状态。
 - **Webview** 用 `setState()` 保存草稿文字和所选引用，页面重建时用 `getState()` 恢复。文字和引用共用编辑版本，匹配的成功回执只清空提交时未再编辑的草稿。
-- **文件引用**由宿主实例签发。候选带标识和相对路径，提问提交标识，由宿主在会话的 `working` 阶段读取文本。更换宿主实例后，旧引用需要重新选择。
+- **引用**由宿主实例签发。页面保存标识和显示信息。宿主保存选区坐标及添加时的快照，在会话的 `working` 阶段读盘并按列表顺序合成提问。更换宿主实例后，引用需要重新添加。
 - **设置**的确认值来自 `ChatSession` 的 `get_state`；候选从当前连接读取，成功回执带会话 ID，页面据此拒绝旧会话的迟到结果。
 - **写入审批**的批准对应 Pi 发出的确认 ID 和当次原文。宿主保留待答预览，侧栏只收到工具、路径和状态。Pi 核对磁盘字节后执行写入，原文变化时发出新的确认。
 

@@ -1,9 +1,10 @@
-// 页面状态：合并宿主消息，保护草稿、文件候选和设置的异步结果。
+// 页面状态：保护草稿、引用、文件候选和设置的异步结果。
 import {
-  maxFileReferences,
+  maxReferences,
   type HostToWebview,
   type SidebarEntry,
   type SidebarFileReference,
+  type SidebarReference,
   type SidebarSettingsCandidates,
   type SidebarStatus,
 } from "../contracts/sidebar";
@@ -29,7 +30,7 @@ export type SidebarAction =
   | { type: "file_search"; requestId: string; scopeId: string; query: FileReferenceQuery }
   | { type: "close_file_search" }
   | { type: "choose_file"; requestId: string; id: string }
-  | { type: "remove_file"; id: string }
+  | { type: "remove_reference"; id: string }
   | { type: "settings"; requestId: string };
 
 /** 侧栏的一份页面状态；所有字段都是不可变值。 */
@@ -39,8 +40,8 @@ export interface SidebarState {
   draft: string;
   /** 文字和引用共用版本，回执到达前改回原值也算编辑。 */
   draftVersion: number;
-  fileScope: string;
-  fileReferences: SidebarFileReference[];
+  referenceScope: string;
+  references: SidebarReference[];
   fileSearch?: FileSearch;
   pendingPrompt?: { requestId: string; draftVersion: number };
   promptError?: string;
@@ -63,21 +64,23 @@ const offlineStatus: SidebarStatus = {
 /** 新建页面状态，沿用保存的草稿与引用，等宿主确认引用的有效期。 */
 export function createSidebarState(
   draft = "",
-  fileScope = "",
-  fileReferences: SidebarFileReference[] = [],
+  referenceScope = "",
+  references: SidebarReference[] = [],
 ): SidebarState {
-  return { status: offlineStatus, entries: [], draft, draftVersion: 0, fileScope, fileReferences };
+  return { status: offlineStatus, entries: [], draft, draftVersion: 0, referenceScope, references };
 }
+
+const referenceLimitError = `一次最多添加 ${maxReferences} 项引用。`;
 
 function editDraft(
   state: SidebarState,
   draft: string,
-  fileReferences = state.fileReferences,
+  references = state.references,
 ): SidebarState {
   return {
     ...state,
     draft,
-    fileReferences,
+    references,
     draftVersion: state.draftVersion + 1,
     fileSearch: undefined,
     promptError: undefined,
@@ -127,16 +130,22 @@ export function sidebarReducer(
       return { ...state, entries };
     }
     case "draft":
-      return editDraft(
-        state,
-        message.append && state.draft.trim() ? `${state.draft}\n\n${message.text}` : message.text,
-      );
-    case "file_reference_scope":
-      if (message.scopeId === state.fileScope) return state;
-      return { ...editDraft(state, state.draft, []), fileScope: message.scopeId };
+      return editDraft(state, message.text);
+    case "reference_scope":
+      if (message.scopeId === state.referenceScope) return state;
+      return { ...editDraft(state, state.draft, []), referenceScope: message.scopeId };
+    case "selection_added": {
+      const { scopeId, reference } = message;
+      if (!scopeId || scopeId !== state.referenceScope) return state;
+      if (state.references.some(({ id }) => id === reference.id)) return state;
+      if (state.references.length >= maxReferences) {
+        return { ...state, promptError: referenceLimitError };
+      }
+      return editDraft(state, state.draft, [...state.references, reference]);
+    }
     case "file_search": {
       const { scopeId, requestId, query } = message;
-      if (!scopeId || scopeId !== state.fileScope) return state;
+      if (!scopeId || scopeId !== state.referenceScope) return state;
       const atCaret = getFileReferenceQuery(state.draft, query.end, query.end);
       if (!sameFileReferenceQuery(atCaret, query)) return state;
       return {
@@ -163,20 +172,20 @@ export function sidebarReducer(
         return state;
       const reference = search.items?.find(({ id }) => id === message.id);
       if (!reference) return state;
-      const existing = state.fileReferences.some(({ id }) => id === reference.id);
-      if (!existing && state.fileReferences.length >= maxFileReferences) {
-        return { ...state, promptError: `一次最多引用 ${maxFileReferences} 个文件。` };
+      const existing = state.references.some(({ id }) => id === reference.id);
+      if (!existing && state.references.length >= maxReferences) {
+        return { ...state, promptError: referenceLimitError };
       }
       const { start, end } = search.query;
       return editDraft(
         state,
         state.draft.slice(0, start) + state.draft.slice(end),
-        existing ? state.fileReferences : [...state.fileReferences, reference],
+        existing ? state.references : [...state.references, reference],
       );
     }
-    case "remove_file": {
-      const references = state.fileReferences.filter(({ id }) => id !== message.id);
-      if (references.length === state.fileReferences.length) return state;
+    case "remove_reference": {
+      const references = state.references.filter(({ id }) => id !== message.id);
+      if (references.length === state.references.length) return state;
       return editDraft(state, state.draft, references);
     }
     case "prompt_result": {

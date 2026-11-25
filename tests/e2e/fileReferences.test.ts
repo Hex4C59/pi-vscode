@@ -21,7 +21,7 @@ async function fileOptions(ui: Ui) {
 function draftState(ui: Ui) {
   return ui.view<{ draft: string; references: string[] }>(`({
     draft: d.querySelector('#prompt')?.value ?? '',
-    references: [...d.querySelectorAll('#file-references [data-path]')].map(el => el.dataset.path)
+    references: [...d.querySelectorAll('#references [data-kind="file"]')].map(el => el.dataset.path)
   })`);
 }
 

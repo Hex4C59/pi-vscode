@@ -1,23 +1,30 @@
-// 选区：把编辑器里的选中文本写成草稿片段，并按工作区根目录校验归属。
-import * as path from "node:path";
+// 选区：从文件编辑器捕获当前范围和未保存的文本。
 import type * as vscode from "vscode";
-import { fencedText } from "./fencedText";
 
-/** 工作区归属由调用方提供；测试不必启动 VS Code。 */
-export type OwnerOf = (editor: vscode.TextEditor) => vscode.WorkspaceFolder | undefined;
+type Position = { line: number; character: number };
 
-/** 从编辑器读取选区；不在 Pi 工作区或没有选区时返回 undefined。 */
+export interface SelectionLocation {
+  file: string;
+  start: Position;
+  end: Position;
+}
+
+export interface SelectionSnapshot extends SelectionLocation {
+  text: string;
+}
+
+/** 读取主选区，离开编辑器后也能按原位置和原文本使用。 */
 export function readSelection(
   editor: vscode.TextEditor | undefined,
-  folder: vscode.WorkspaceFolder | undefined,
-  ownerOf: OwnerOf,
-): string | undefined {
-  if (!editor || !folder || editor.document.isClosed || editor.selection.isEmpty) return undefined;
-  if (ownerOf(editor)?.uri.toString() !== folder.uri.toString()) return undefined;
-
-  const selection = editor.document.getText(editor.selection);
-  const file = path.relative(folder.uri.fsPath, editor.document.uri.fsPath);
-  const { start, end } = editor.selection;
-  const lastLine = end.line > start.line && end.character === 0 ? end.line : end.line + 1;
-  return `${file}:${start.line + 1}-${lastLine}\n${fencedText(selection)}`;
+): SelectionSnapshot | undefined {
+  if (!editor || editor.document.isClosed || editor.selection.isEmpty) return undefined;
+  const { document, selection } = editor;
+  if (document.uri.scheme !== "file") return undefined;
+  const { start, end } = selection;
+  return {
+    file: document.uri.fsPath,
+    start: { line: start.line, character: start.character },
+    end: { line: end.line, character: end.character },
+    text: document.getText(selection),
+  };
 }

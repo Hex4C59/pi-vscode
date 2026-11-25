@@ -2,7 +2,7 @@
 import * as vscode from "vscode";
 import type { HostToWebview, WebviewToHost } from "../../contracts/sidebar";
 import type { ChatSession } from "../../session/chatSession";
-import { createFileReferences } from "./attachments";
+import { createAttachments } from "./attachments";
 import { createChangePreview } from "./changePreview";
 import { createChatHost } from "./chatBridge";
 import { chatHtml } from "./chatHtml";
@@ -38,7 +38,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
 
   constructor(
     private readonly extension: vscode.Uri,
-    private readonly folder: vscode.WorkspaceFolder | undefined,
+    folder: vscode.WorkspaceFolder | undefined,
     private readonly session: ChatSession,
     private readonly openPiTerminal: () => void,
   ) {
@@ -50,7 +50,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
       session,
       attachments:
         folder &&
-        createFileReferences({
+        createAttachments({
           root: folder.uri.fsPath,
           findFiles: (signal) => findWorkspaceFiles(folder, signal),
           owns: (path) =>
@@ -67,7 +67,14 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
         (await vscode.window.showQuickPick(items as unknown as vscode.QuickPickItem[], options)) as
           Record<string, unknown> | undefined,
       showInformationMessage: (message) => void vscode.window.showInformationMessage(message),
-      attachSelection: () => this.attachSelection(),
+      readSelection: () => readSelection(this.editor),
+      openSelection: async ({ file, start, end }) => {
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+        const range = new vscode.Range(start.line, start.character, end.line, end.character);
+        await vscode.window.showTextDocument(document, {
+          selection: document.validateRange(range),
+        });
+      },
       openPiTerminal,
       openWritePreview: this.changePreview.open,
     });
@@ -105,15 +112,5 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
     this.changePreview.dispose();
     this.binding?.dispose();
     this.session.dispose();
-  }
-
-  private attachSelection() {
-    const text = readSelection(this.editor, this.folder, (editor) =>
-      vscode.workspace.getWorkspaceFolder(editor.document.uri),
-    );
-    if (!text) {
-      void vscode.window.showInformationMessage("请在 Pi 使用的工作区文件夹中选中一段代码。");
-    }
-    return text;
   }
 }
