@@ -240,7 +240,7 @@ textarea {
 .composer-input {
   position: relative;
 }
-.file-search {
+.candidate-popup {
   position: absolute;
   inset-inline: 0;
   bottom: calc(100% + 4px);
@@ -252,29 +252,37 @@ textarea {
   box-shadow: 0 3px 9px var(--vscode-widget-shadow);
   overflow-wrap: anywhere;
 }
-#file-candidates,
+.candidates,
 .references {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-#file-candidates {
+.candidates {
   max-height: min(11em, 26vh);
   overflow: auto;
 }
-#file-candidates li,
-.file-search [role="status"] {
+.candidates li,
+.candidate-popup [role="status"] {
   padding: 4px 8px;
 }
-#file-candidates li {
+.candidates li {
   cursor: pointer;
 }
-#file-candidates li[aria-selected="true"] {
+.candidates li[aria-selected="true"] {
   background: var(--vscode-editorSuggestWidget-selectedBackground);
   color: var(--vscode-editorSuggestWidget-selectedForeground);
 }
-#file-candidates li:hover:not([aria-selected="true"]) {
+.candidates li:hover:not([aria-selected="true"]) {
   background: var(--vscode-list-hoverBackground);
+}
+.command-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.command-label span {
+  flex-shrink: 0;
 }
 .references {
   display: flex;

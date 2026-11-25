@@ -334,12 +334,25 @@ export class ChatSession {
     });
   }
 
+  /** 为输入候选读取当前会话的命令，期间用户仍可继续操作。 */
+  async readExtensionCommands(sessionId: string): Promise<AgentCommand[]> {
+    const connection = this.connection;
+    if (
+      !connection ||
+      !this.currentStatus().actions.canPrompt ||
+      this.status.session?.id !== sessionId
+    )
+      throw new Error("Pi 会话尚不可用。");
+    const commands = await this.listExtensionCommands(connection);
+    if (this.connection !== connection || this.status.session?.id !== sessionId)
+      throw new Error("Pi 会话已切换。");
+    return commands;
+  }
+
   /** 命令选择只列出 Pi 判为扩展来源的命令，选中后把调用写进草稿。 */
   async pickCommand(pick: (commands: AgentCommand[]) => Promise<AgentCommand | undefined>) {
     await this.whileIdle(async (connection) => {
-      const commands = (await connection.listCommands()).filter(
-        ({ source }) => source === "extension",
-      );
+      const commands = await this.listExtensionCommands(connection);
       if (this.connection !== connection) return;
       if (!commands.length) {
         this.emitEntry(this.transcript.append("notice", "Pi 没有发现可用的扩展命令。"));
@@ -383,6 +396,10 @@ export class ChatSession {
   /** 等待已释放的连接全部退出，以便接手工作目录。 */
   waitForExit(): Promise<void> {
     return this.exiting;
+  }
+
+  private async listExtensionCommands(connection: AgentConnection) {
+    return (await connection.listCommands()).filter(({ source }) => source === "extension");
   }
 
   private async whileIdle(action: (connection: AgentConnection) => Promise<void>) {

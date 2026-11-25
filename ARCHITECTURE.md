@@ -33,10 +33,10 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | [src/host/pi/piLauncher.ts](src/host/pi/piLauncher.ts) | 按随包清单定位 CLI，从宿主 PATH 解析 Node，生成会话恢复参数并为 RPC 加载写入审批扩展。 |
 | [src/host/pi/writeApproval.ts](src/host/pi/writeApproval.ts) | 用 Pi 内置 `edit` 和 `write` 计算拟写内容，确认后复核原文再写入。 |
 | [src/host/vscode/piTerminal.ts](src/host/vscode/piTerminal.ts) | 用终端启动参数打开原生 Pi 终端，并登记释放。 |
-| [src/contracts/sidebar.ts](src/contracts/sidebar.ts) | 定义宿主与 Webview 共用的消息类型，含按请求 ID 匹配的提问、设置和文件候选回执。 |
+| [src/contracts/sidebar.ts](src/contracts/sidebar.ts) | 定义宿主与 Webview 共用的消息类型，含按请求 ID 匹配的提问、设置、命令候选和文件候选回执。 |
 | [src/webview/main.tsx](src/webview/main.tsx)、[chatApp.tsx](src/webview/chatApp.tsx) | 取一次 Webview API，用 `createRoot` 挂载，组合会话、记录、设置和输入区。 |
 | [src/webview/sidebarState.ts](src/webview/sidebarState.ts)、[useSidebar.ts](src/webview/useSidebar.ts) | 按 ID 合并记录、推进草稿版本、按请求匹配回执。先装监听再发 ready。 |
-| [src/webview/composer.tsx](src/webview/composer.tsx)、[fileReferenceQuery.ts](src/webview/fileReferenceQuery.ts) | 处理光标处的 `@` 候选、选区跳转、引用移除和输入法。 [侧栏样式](media/chat.css) |
+| [src/webview/composer.tsx](src/webview/composer.tsx)、[commandQuery.ts](src/webview/commandQuery.ts)、[fileReferenceQuery.ts](src/webview/fileReferenceQuery.ts) | 定位光标处的 `/` 命令和 `@` 文件查询，共用候选交互，处理选区跳转、引用移除和输入法。 [侧栏样式](media/chat.css) |
 | [src/webview/transcriptView.tsx](src/webview/transcriptView.tsx)、[dialogView.tsx](src/webview/dialogView.tsx) | 渲染净化后的 Markdown、工具卡片与待答提示。 |
 | [src/webview/sessionPicker.tsx](src/webview/sessionPicker.tsx)、[settingsView.tsx](src/webview/settingsView.tsx) | 顶部会话控件与设置页；操作用性来自会话状态。 |
 
@@ -47,6 +47,7 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 - **Webview** 用 `setState()` 保存草稿文字和所选引用，页面重建时用 `getState()` 恢复。文字和引用共用编辑版本，匹配的成功回执只清空提交时未再编辑的草稿。
 - **引用**由宿主实例签发。页面保存标识和显示信息。宿主保存选区坐标及添加时的快照，在会话的 `working` 阶段读盘并按列表顺序合成提问。更换宿主实例后，引用需要重新添加。
 - **设置**的确认值来自 `ChatSession` 的 `get_state`；候选从当前连接读取，成功回执带会话 ID，页面据此拒绝旧会话的迟到结果。
+- **命令候选**随当前 Pi 会话读取，和「＋ 命令」共用扩展命令目录。页面按请求 ID、会话 ID 和草稿版本接受候选。补全在页面替换命令名，再经提问路径提交执行。
 - **写入审批**的批准对应 Pi 发出的确认 ID 和当次原文。宿主保留待答预览，侧栏只收到工具、路径和状态。Pi 核对磁盘字节后执行写入，原文变化时发出新的确认。
 
 ## 验证入口

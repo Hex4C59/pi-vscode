@@ -69,7 +69,7 @@ test("FILES-P01 当前范围才可显示和选择候选，范围外的文字完�
           if (change === "edit") return reduce(active, { type: "edit", text: `${draft}\n` });
           if (change === "caret")
             return start(active, "request-caret", { ...query, end: query.start + 1, query: "" });
-          if (change === "close") return reduce(active, { type: "close_file_search" });
+          if (change === "close") return reduce(active, { type: "close_candidates" });
           return reduce(active, { type: "reference_scope", scopeId: "files-b" });
         };
         let changed = transition();

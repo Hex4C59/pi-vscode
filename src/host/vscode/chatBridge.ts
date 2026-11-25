@@ -119,8 +119,9 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
             // 选中的命令由会话写进草稿，再随会话事件广播给当前页面。
             void dependencies.pickCommand();
             return;
-          // 工作台入口由宿主绑定处理，纯桥接不参与。
+          // 候选和工作台入口由宿主绑定处理。
           case "search_files":
+          case "search_commands":
           case "stop":
           case "new_session":
           case "pick_session":
@@ -306,6 +307,44 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         );
       };
 
+      const searchCommands = ({
+        requestId,
+        sessionId,
+        query,
+      }: Extract<WebviewToHost, { type: "search_commands" }>) => {
+        if (
+          !isRequestId(requestId) ||
+          !sessionId ||
+          sessionId !== originSession() ||
+          typeof query !== "string" ||
+          /\s/u.test(query)
+        )
+          return;
+        const reply = { type: "command_search_result", requestId, sessionId } as const;
+        const needle = query.toLowerCase();
+        void session.readExtensionCommands(sessionId).then(
+          (commands) => {
+            if (!alive || sessionId !== originSession()) return;
+            const items = commands
+              .filter(
+                ({ name, description }) =>
+                  name.toLowerCase().includes(needle) ||
+                  description?.toLowerCase().includes(needle),
+              )
+              .map(({ name, description, sourceInfo }) => ({
+                name,
+                description,
+                scope: commandScopeText[sourceInfo.scope],
+              }));
+            send({ ...reply, items });
+          },
+          () => {
+            if (alive && sessionId === originSession())
+              send({ ...reply, error: "无法读取 Pi 命令。" });
+          },
+        );
+      };
+
       const dispatch = (message: WebviewToHost) => {
         switch (message.type) {
           case "ready":
@@ -325,6 +364,9 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             return;
           case "search_files":
             searchFiles(message);
+            return;
+          case "search_commands":
+            searchCommands(message);
             return;
           case "read_settings":
             if (!isRequestId(message.requestId)) return;

@@ -91,6 +91,12 @@ export function referenceLabel(reference: SidebarReference) {
   return startLine === endLine ? `${path}:${startLine}` : `${path}:${startLine}-${endLine}`;
 }
 
+export interface SidebarCommand {
+  name: string;
+  description?: string;
+  scope: string;
+}
+
 export type HostToWebview =
   | SidebarSnapshot
   | { type: "status"; status: SidebarStatus }
@@ -101,6 +107,9 @@ export type HostToWebview =
   | { type: "selection_added"; scopeId: string; reference: SidebarSelectionReference }
   | ({ type: "file_search_result"; requestId: string; scopeId: string } & (
       { items: SidebarFileReference[]; error?: never } | { error: string; items?: never }
+    ))
+  | ({ type: "command_search_result"; requestId: string; sessionId: string } & (
+      { items: SidebarCommand[]; error?: never } | { error: string; items?: never }
     ))
   | ({ type: "settings_result"; requestId: string; sessionId: string } & (
       { ok: true; candidates: SidebarSettingsCandidates } | { ok: false; error: string }
@@ -121,6 +130,7 @@ export type WebviewToHost =
     }
   | { type: "prompt"; requestId: string; text: string; referenceIds: string[] }
   | { type: "search_files"; requestId: string; scopeId: string; query: string }
+  | { type: "search_commands"; requestId: string; sessionId: string; query: string }
   | { type: "open_reference"; id: string }
   | { type: "dialog"; id: string; value: string | boolean | null }
   | { type: "open_write_preview"; id: string }

@@ -1,12 +1,18 @@
-// 输入区：管理光标处的文件候选，保留输入法和提问的键盘操作。
+// 输入区：共用命令与文件候选的键盘操作，保留组词和提问行为。
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { referenceLabel, type SidebarReference } from "../contracts/sidebar";
+import { referenceLabel, type SidebarCommand, type SidebarReference } from "../contracts/sidebar";
+import {
+  completeCommand,
+  getCommandQuery,
+  sameCommandQuery,
+  type CommandQuery,
+} from "./commandQuery";
 import {
   getFileReferenceQuery,
   sameFileReferenceQuery,
   type FileReferenceQuery,
 } from "./fileReferenceQuery";
-import type { FileSearch } from "./sidebarState";
+import type { CommandSearch, FileSearch } from "./sidebarState";
 
 /** 只有不按 Shift 且完成组词的回车才提交。 */
 export function shouldSubmit(event: {
@@ -26,20 +32,29 @@ type ComposerProps = {
   canStop: boolean;
   references: SidebarReference[];
   fileSearch?: FileSearch;
+  commandSearch?: CommandSearch;
+  commandPrefilled: boolean;
   promptError?: string;
   onDraftChange(draft: string): void;
   onFileQuery(query: FileReferenceQuery): void;
-  onCloseFileSearch(): void;
+  onCommandQuery(query: CommandQuery): void;
+  onCloseCandidates(): void;
   onChooseFile(requestId: string, id: string): void;
+  onChooseCommand(requestId: string, name: string): void;
   onOpenReference(id: string): void;
   onRemoveReference(id: string): void;
   onSubmit(): void;
   onStop(): void;
 };
 
-const queryAt = (input: HTMLTextAreaElement) =>
-  getFileReferenceQuery(input.value, input.selectionStart, input.selectionEnd);
-const optionId = (index: number) => `file-candidate-${index}`;
+function queriesAt(input: HTMLTextAreaElement, searchCommands = true) {
+  const { value, selectionStart, selectionEnd } = input;
+  const command = searchCommands ? getCommandQuery(value, selectionStart, selectionEnd) : undefined;
+  const file = command ? undefined : getFileReferenceQuery(value, selectionStart, selectionEnd);
+  return { command, file };
+}
+
+type Candidate = { id: string; label: string; command?: SidebarCommand };
 
 /** 草稿和引用由页面状态持有，焦点与高亮留在输入区。 */
 export function Composer({
@@ -48,11 +63,15 @@ export function Composer({
   canStop,
   references,
   fileSearch,
+  commandSearch,
+  commandPrefilled,
   promptError,
   onDraftChange,
   onFileQuery,
-  onCloseFileSearch,
+  onCommandQuery,
+  onCloseCandidates,
   onChooseFile,
+  onChooseCommand,
   onOpenReference,
   onRemoveReference,
   onSubmit,
@@ -60,36 +79,62 @@ export function Composer({
 }: ComposerProps) {
   const textarea = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const observed = useRef<FileReferenceQuery | undefined>(undefined);
+  const observed = useRef<ReturnType<typeof queriesAt> | undefined>(undefined);
   const restoreCaret = useRef<{ start: number; draft: string } | undefined>(undefined);
   const [highlight, setHighlight] = useState<{ requestId: string; index: number }>();
-  const items = fileSearch?.items ?? [];
-  const active = highlight && highlight.requestId === fileSearch?.requestId ? highlight.index : 0;
+  const search = commandSearch ?? fileSearch;
+  const kind = commandSearch ? "command" : "file";
+  const candidateName = commandSearch ? "命令" : "文件";
+  const listId = `${kind}-candidates`;
+  const optionId = (index: number) => `${kind}-candidate-${index}`;
+  const items: Candidate[] = commandSearch
+    ? (commandSearch.items ?? []).map((command) => ({
+        id: command.name,
+        label: `/${command.name}`,
+        command,
+      }))
+    : (fileSearch?.items ?? []).map(({ id, path }) => ({ id, label: path }));
+  const active = highlight && highlight.requestId === search?.requestId ? highlight.index : 0;
   const activeId = items[active] && optionId(active);
   const sendEnabled = canSend && Boolean(draft.trim());
 
   const updateQuery = (input: HTMLTextAreaElement, edited = false) => {
     if (composing.current) return;
-    const next = queryAt(input);
-    if (next) {
-      if (edited || !sameFileReferenceQuery(observed.current, next)) onFileQuery(next);
+    const next = queriesAt(input, canSend && (edited || !commandPrefilled));
+    const previous = observed.current;
+    if (next.command) {
+      if (edited || !sameCommandQuery(previous?.command, next.command))
+        onCommandQuery(next.command);
+    } else if (next.file) {
+      if (edited || !sameFileReferenceQuery(previous?.file, next.file)) onFileQuery(next.file);
     } else {
-      onCloseFileSearch();
+      onCloseCandidates();
     }
     observed.current = next;
   };
 
-  const chooseFile = (id: string) => {
+  const choose = (id: string) => {
     const input = textarea.current!;
-    if (!fileSearch || composing.current) return;
-    const { requestId, query } = fileSearch;
-    if (!sameFileReferenceQuery(queryAt(input), query)) {
-      updateQuery(input);
-      return;
+    if (composing.current || input.value !== draft) return;
+    const current = queriesAt(input);
+    if (commandSearch) {
+      const { requestId, query } = commandSearch;
+      if (!sameCommandQuery(current.command, query)) {
+        updateQuery(input);
+        return;
+      }
+      restoreCaret.current = { start: id.length + 1, draft: completeCommand(draft, query, id) };
+      onChooseCommand(requestId, id);
+    } else if (fileSearch) {
+      const { requestId, query } = fileSearch;
+      if (!sameFileReferenceQuery(current.file, query)) {
+        updateQuery(input);
+        return;
+      }
+      const { start, end } = query;
+      restoreCaret.current = { start, draft: draft.slice(0, start) + draft.slice(end) };
+      onChooseFile(requestId, id);
     }
-    const { start, end } = query;
-    restoreCaret.current = { start, draft: draft.slice(0, start) + draft.slice(end) };
-    onChooseFile(requestId, id);
   };
 
   useLayoutEffect(() => {
@@ -100,7 +145,7 @@ export function Composer({
     const input = textarea.current!;
     input.focus();
     input.setSelectionRange(restore.start, restore.start);
-    observed.current = queryAt(input);
+    observed.current = queriesAt(input);
   });
 
   useEffect(() => {
@@ -151,26 +196,43 @@ export function Composer({
         </ul>
       ) : null}
       <div className="composer-input">
-        {fileSearch ? (
-          <div className="file-search">
-            <ul id="file-candidates" role="listbox" aria-label="工作区文件">
-              {items.map(({ id, path }, index) => (
+        {search ? (
+          <div className="candidate-popup">
+            <ul
+              id={listId}
+              className="candidates"
+              role="listbox"
+              aria-label={commandSearch ? "Pi 扩展命令" : "工作区文件"}
+            >
+              {items.map(({ id, label, command }, index) => (
                 <li
                   key={id}
                   id={optionId(index)}
                   role="option"
                   aria-selected={index === active}
+                  data-name={command?.name}
                   // 鼠标选择不移走输入焦点，才能按当前光标替换查询。
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => chooseFile(id)}
+                  onClick={() => choose(id)}
                 >
-                  {path}
+                  {command ? (
+                    <>
+                      <span className="command-label">
+                        <strong>{label}</strong>
+                        <span>{command.scope}</span>
+                      </span>
+                      {command.description ? <div>{command.description}</div> : null}
+                    </>
+                  ) : (
+                    label
+                  )}
                 </li>
               ))}
             </ul>
             {!items.length ? (
               <div role="status">
-                {fileSearch.error ?? (fileSearch.items ? "没有匹配的文件" : "正在搜索文件…")}
+                {search.error ??
+                  (search.items ? `没有匹配的${candidateName}` : `正在搜索${candidateName}…`)}
               </div>
             ) : null}
           </div>
@@ -181,9 +243,9 @@ export function Composer({
           rows={3}
           aria-label="提问内容"
           aria-autocomplete="list"
-          aria-controls={fileSearch ? "file-candidates" : undefined}
+          aria-controls={search ? listId : undefined}
           aria-activedescendant={activeId}
-          placeholder="描述任务，输入 @ 引用文件…"
+          placeholder="描述任务，输入 @ 引用文件，输入 / 查找命令…"
           value={draft}
           onChange={(event) => {
             onDraftChange(event.currentTarget.value);
@@ -192,11 +254,11 @@ export function Composer({
           onSelect={(event) => updateQuery(event.currentTarget)}
           onBlur={() => {
             observed.current = undefined;
-            onCloseFileSearch();
+            onCloseCandidates();
           }}
           onCompositionStart={() => {
             composing.current = true;
-            onCloseFileSearch();
+            onCloseCandidates();
           }}
           onCompositionEnd={(event) => {
             composing.current = false;
@@ -206,13 +268,13 @@ export function Composer({
             const { key, shiftKey, keyCode, nativeEvent } = event;
             const isComposing = composing.current || nativeEvent.isComposing;
             if (isComposing || keyCode === 229) return;
-            if (fileSearch && key === "Escape") {
+            if (search && key === "Escape") {
               event.preventDefault();
-              onCloseFileSearch();
+              onCloseCandidates();
               return;
             }
             if (
-              fileSearch &&
+              search &&
               (key === "ArrowDown" || key === "ArrowUp") &&
               !shiftKey &&
               !event.ctrlKey &&
@@ -223,7 +285,7 @@ export function Composer({
               if (items.length) {
                 const index = active + (key === "ArrowDown" ? 1 : -1);
                 setHighlight({
-                  requestId: fileSearch.requestId,
+                  requestId: search.requestId,
                   index: Math.max(0, Math.min(items.length - 1, index)),
                 });
               }
@@ -231,9 +293,11 @@ export function Composer({
             }
             if (!shouldSubmit({ key, shiftKey, isComposing, keyCode })) return;
             event.preventDefault();
-            if (fileSearch) {
+            // 按住 Enter 的连发不能把刚补全的命令送出。
+            if (event.repeat) return;
+            if (search) {
               const item = items[active];
-              if (item) chooseFile(item.id);
+              if (item) choose(item.id);
             } else if (sendEnabled) onSubmit();
           }}
         />

@@ -578,6 +578,16 @@ export function workbench(cdp: Cdp, page: string) {
     },
     endOfDraft: () => key("End", "End", 35, 2, paneSession()),
     enter: () => key("Enter", "Enter", 13, 0, paneSession()),
+    async shiftEnter() {
+      const args = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 8 };
+      // 带文本的按键才会触发输入框默认的换行。
+      await cdp.command(
+        "Input.dispatchKeyEvent",
+        { ...args, type: "keyDown", text: "\r" },
+        paneSession(),
+      );
+      await cdp.command("Input.dispatchKeyEvent", { ...args, type: "keyUp" }, paneSession());
+    },
     arrowLeft: () => key("ArrowLeft", "ArrowLeft", 37, 0, paneSession()),
     arrowDown: () => key("ArrowDown", "ArrowDown", 40, 0, paneSession()),
     arrowUp: () => key("ArrowUp", "ArrowUp", 38, 0, paneSession()),

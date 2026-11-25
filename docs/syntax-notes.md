@@ -287,7 +287,15 @@ function deferred<T>() {
 
 **什么行为。** React 的受控输入框会按草稿状态更新文字。选中候选后，`useLayoutEffect` 在文字进入 DOM 后、绘制前恢复光标。候选列表的 `aria-activedescendant` 标出高亮项，键盘焦点仍在输入框里。
 
-**对应代码。** `src/webview/fileReferenceQuery.ts` 从光标前识别查询，`src/webview/composer.tsx` 在候选替换后恢复选区。
+**对应代码。** `src/webview/fileReferenceQuery.ts` 从光标前识别 `@` 查询，`src/webview/commandQuery.ts` 记下开头命令名的结束偏移，`src/webview/composer.tsx` 在候选替换后恢复光标。
+
+## CDP 的按键文本
+
+**是什么。** Chromium DevTools Protocol（CDP）的 `Input.dispatchKeyEvent` 可以指定按键和输入字符。
+
+**什么行为。** `rawKeyDown` 触发按键处理。`keyDown` 携带 `text: "\r"` 时，按键的默认行为可以向输入框写入换行。
+
+**对应代码。** `tests/e2e/workbench.ts` 的 `shiftEnter` 让输入框按浏览器默认行为换行。
 
 ## VS Code 工作区搜索与实际路径
 

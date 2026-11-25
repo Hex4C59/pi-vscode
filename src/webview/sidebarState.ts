@@ -1,13 +1,20 @@
-// 页面状态：保护草稿、引用、文件候选和设置的异步结果。
+// 页面状态：保护草稿、引用、输入候选和设置的异步结果。
 import {
   maxReferences,
   type HostToWebview,
+  type SidebarCommand,
   type SidebarEntry,
   type SidebarFileReference,
   type SidebarReference,
   type SidebarSettingsCandidates,
   type SidebarStatus,
 } from "../contracts/sidebar";
+import {
+  completeCommand,
+  getCommandQuery,
+  sameCommandQuery,
+  type CommandQuery,
+} from "./commandQuery";
 import {
   getFileReferenceQuery,
   sameFileReferenceQuery,
@@ -23,13 +30,24 @@ export type FileSearch = {
   error?: string;
 };
 
+export type CommandSearch = {
+  requestId: string;
+  sessionId: string;
+  draftVersion: number;
+  query: CommandQuery;
+  items?: SidebarCommand[];
+  error?: string;
+};
+
 /** 页面的本地动作，与宿主消息一起交给 reducer 处理。 */
 export type SidebarAction =
   | { type: "edit"; text: string }
   | { type: "submit"; requestId: string }
   | { type: "file_search"; requestId: string; scopeId: string; query: FileReferenceQuery }
-  | { type: "close_file_search" }
+  | { type: "command_search"; requestId: string; sessionId: string; query: CommandQuery }
+  | { type: "close_candidates" }
   | { type: "choose_file"; requestId: string; id: string }
+  | { type: "choose_command"; requestId: string; name: string }
   | { type: "remove_reference"; id: string }
   | { type: "settings"; requestId: string };
 
@@ -40,9 +58,12 @@ export interface SidebarState {
   draft: string;
   /** 文字和引用共用版本，回执到达前改回原值也算编辑。 */
   draftVersion: number;
+  /** 已填入的命令可直接提交，继续编辑才重新查找。 */
+  commandPrefilled: boolean;
   referenceScope: string;
   references: SidebarReference[];
   fileSearch?: FileSearch;
+  commandSearch?: CommandSearch;
   pendingPrompt?: { requestId: string; draftVersion: number };
   promptError?: string;
   settingsRequest?: { requestId: string; sessionId: string };
@@ -67,7 +88,15 @@ export function createSidebarState(
   referenceScope = "",
   references: SidebarReference[] = [],
 ): SidebarState {
-  return { status: offlineStatus, entries: [], draft, draftVersion: 0, referenceScope, references };
+  return {
+    status: offlineStatus,
+    entries: [],
+    draft,
+    draftVersion: 0,
+    commandPrefilled: false,
+    referenceScope,
+    references,
+  };
 }
 
 const referenceLimitError = `一次最多添加 ${maxReferences} 项引用。`;
@@ -83,8 +112,14 @@ function editDraft(
     references,
     draftVersion: state.draftVersion + 1,
     fileSearch: undefined,
+    commandSearch: undefined,
     promptError: undefined,
   };
+}
+
+function activeCommandSearch(state: SidebarState, status: SidebarStatus) {
+  if (status.actions.canPrompt && status.session?.id === state.commandSearch?.sessionId)
+    return state.commandSearch;
 }
 
 /** 判断候选是否仍属于当前请求、会话和模型。 */
@@ -115,13 +150,18 @@ export function sidebarReducer(
         ...state,
         status: message.status,
         entries: message.entries,
+        commandSearch: activeCommandSearch(state, message.status),
         ...(contextChanged
           ? { candidates: undefined, settingsError: undefined, settingsRequest: undefined }
           : {}),
       };
     }
     case "status":
-      return { ...state, status: message.status };
+      return {
+        ...state,
+        status: message.status,
+        commandSearch: activeCommandSearch(state, message.status),
+      };
     case "entry": {
       const index = state.entries.findIndex((entry) => entry.id === message.entry.id);
       if (index === -1) return { ...state, entries: [...state.entries, message.entry] };
@@ -130,7 +170,7 @@ export function sidebarReducer(
       return { ...state, entries };
     }
     case "draft":
-      return editDraft(state, message.text);
+      return { ...editDraft(state, message.text), commandPrefilled: true };
     case "reference_scope":
       if (message.scopeId === state.referenceScope) return state;
       return { ...editDraft(state, state.draft, []), referenceScope: message.scopeId };
@@ -150,11 +190,31 @@ export function sidebarReducer(
       if (!sameFileReferenceQuery(atCaret, query)) return state;
       return {
         ...state,
+        commandSearch: undefined,
         fileSearch: { scopeId, requestId, query, draftVersion: state.draftVersion },
       };
     }
-    case "close_file_search":
-      return state.fileSearch ? { ...state, fileSearch: undefined } : state;
+    case "command_search": {
+      const { sessionId, requestId, query } = message;
+      if (
+        state.commandPrefilled ||
+        state.pendingPrompt ||
+        !state.status.actions.canPrompt ||
+        state.status.session?.id !== sessionId
+      )
+        return state;
+      if (!sameCommandQuery(getCommandQuery(state.draft, query.caret, query.caret), query))
+        return state;
+      return {
+        ...state,
+        fileSearch: undefined,
+        commandSearch: { sessionId, requestId, query, draftVersion: state.draftVersion },
+      };
+    }
+    case "close_candidates":
+      return state.fileSearch || state.commandSearch
+        ? { ...state, fileSearch: undefined, commandSearch: undefined }
+        : state;
     case "file_search_result": {
       const search = state.fileSearch;
       if (
@@ -165,6 +225,30 @@ export function sidebarReducer(
       )
         return state;
       return { ...state, fileSearch: { ...search, items: message.items, error: message.error } };
+    }
+    case "command_search_result": {
+      const search = state.commandSearch;
+      if (
+        !search ||
+        search.requestId !== message.requestId ||
+        search.sessionId !== message.sessionId ||
+        search.draftVersion !== state.draftVersion
+      )
+        return state;
+      return { ...state, commandSearch: { ...search, items: message.items, error: message.error } };
+    }
+    case "choose_command": {
+      const search = state.commandSearch;
+      if (
+        search?.requestId !== message.requestId ||
+        search.draftVersion !== state.draftVersion ||
+        !search.items?.some(({ name }) => name === message.name)
+      )
+        return state;
+      return {
+        ...editDraft(state, completeCommand(state.draft, search.query, message.name)),
+        commandPrefilled: true,
+      };
     }
     case "choose_file": {
       const search = state.fileSearch;
@@ -224,11 +308,12 @@ export function sidebarReducer(
       };
     }
     case "edit":
-      return editDraft(state, message.text);
+      return { ...editDraft(state, message.text), commandPrefilled: false };
     case "submit":
       return {
         ...state,
         fileSearch: undefined,
+        commandSearch: undefined,
         pendingPrompt: { requestId: message.requestId, draftVersion: state.draftVersion },
         promptError: undefined,
       };

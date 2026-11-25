@@ -44,7 +44,7 @@
 
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
-| 从「＋ 命令」依次选出四条对话框命令并提交 | `#command`、`#prompt` | 草稿变成 `/fixture-dialog-<method>`，提交后待答区显示对应标题 |
+| 从「＋ 命令」依次选出四条对话框命令，各按一次 Enter | `#command`、`#prompt` | 草稿变成 `/fixture-dialog-<method>`，提交后待答区显示对应标题 |
 | 选择、确认直接点答复按钮；文本和多行编辑先填内容再提交；每种连点两次 | `#dialog-fields` 内按钮与输入框 | 侧栏只出现一次对应预设结果，待答区隐藏，草稿清空 |
 
 ## AC-04 项目扩展与本地包各返回自己的结果
@@ -190,3 +190,20 @@
 | 编辑选区后再次添加，再移除第二份选区并添加 `@` 文件 | `#references`、`#file-candidates` | 第一份选区仍在文件引用之前 |
 | 删除引用文件后发送，收起重开侧栏 | `#prompt-error`、`#prompt`、`#references` | 显示文件读取错误，模型没有请求，重开后两项引用与草稿可用 |
 | 重建文件并再次发送，随后重新选择引用并重载窗口 | `model-request.json`、`#prompt`、`#references` | 模型收到添加时的未保存选区与重建后的文件正文，接受后草稿与引用清空。重载后保留重新输入的草稿文字 |
+
+## E2E-20 补全扩展命令并应答 Pi 对话框
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 在开头输入 `/`，再按 Shift+Enter | `#prompt`、`#command-candidates` | 列出 Pi 发现的扩展命令，换行写入草稿后收起候选 |
+| 输入 `/FiXtUrE-DIALOG`，用上下键移动高亮并按 Esc | `#command-candidates [role="option"]` | 匹配四条项目命令，上下键移动高亮，Esc 收起列表并保留草稿 |
+| 输入 `/确认提示`，用鼠标选中候选 | `#command-candidates`、`#prompt` | 候选含命令名、描述和项目来源。点击后草稿为 `/fixture-dialog-confirm` |
+| 将光标移到 `/选择提示Z 原样参数` 的 `Z` 前，再按 Enter | `#prompt`、`#command-candidates` | 用光标前的词筛选。补全完整命令名为 `/fixture-dialog-select`，参数原样保留，焦点和光标回到命令名后 |
+| 再按 Enter，回答 Pi 的选择提示 | `#interaction`、`.entry.notice`、`prompt_result` | 提交后出现选择提示。回答后 Pi 显示结果，匹配回执清空草稿 |
+
+## E2E-21 拒绝信任后仍可普通提问
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 以 `defaultProjectTrust: "never"` 启动，在草稿开头输入 `/选择提示` | `#command-candidates`、候选区的状态文本 | 候选为空，显示「没有匹配的命令」 |
+| 点击记录区，再输入「请解释路径 /workspace」并按 Enter | `#prompt`、回环模型请求 | 失焦时列表关闭，句中斜杠作为普通文本完整送达模型 |

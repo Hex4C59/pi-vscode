@@ -1,6 +1,7 @@
 // 侧栏应用：组合会话、记录、设置和输入区，并把用户动作发给宿主。
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { SidebarModel, WebviewToHost } from "../contracts/sidebar";
+import type { CommandQuery } from "./commandQuery";
 import { Composer } from "./composer";
 import { DialogView } from "./dialogView";
 import type { FileReferenceQuery } from "./fileReferenceQuery";
@@ -24,7 +25,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   const [showSettings, setShowSettings] = useState(false);
   const [pendingSetting, setPendingSetting] = useState<string | undefined>();
   const nextId = useRef(0);
-  const { draft, referenceScope, references, fileSearch } = state;
+  const { draft, referenceScope, references, fileSearch, commandSearch } = state;
 
   useEffect(() => createSidebarChannel(api, dispatch), [api]);
 
@@ -33,13 +34,16 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   }, [api, draft, referenceScope, references]);
 
   useEffect(() => {
-    if (!fileSearch || fileSearch.items || fileSearch.error) return;
-    const { requestId, scopeId, query } = fileSearch;
-    const timer = window.setTimeout(() => {
-      api.postMessage({ type: "search_files", requestId, scopeId, query: query.query });
-    }, 150);
+    const search = commandSearch ?? fileSearch;
+    if (!search || search.items || search.error) return;
+    const { requestId, query } = search;
+    const request: WebviewToHost =
+      "sessionId" in search
+        ? { type: "search_commands", requestId, query: query.query, sessionId: search.sessionId }
+        : { type: "search_files", requestId, query: query.query, scopeId: search.scopeId };
+    const timer = window.setTimeout(() => api.postMessage(request), 150);
     return () => window.clearTimeout(timer);
-  }, [api, fileSearch]);
+  }, [api, commandSearch, fileSearch]);
 
   const send = (message: WebviewToHost) => api.postMessage(message);
   const requestId = () => `request-${++nextId.current}`;
@@ -60,7 +64,12 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
       dispatch({ type: "file_search", requestId: requestId(), scopeId: referenceScope, query });
   };
 
-  const closeFileSearch = () => dispatch({ type: "close_file_search" });
+  const searchCommands = (query: CommandQuery) => {
+    const sessionId = state.status.session?.id;
+    if (sessionId) dispatch({ type: "command_search", requestId: requestId(), sessionId, query });
+  };
+
+  const closeCandidates = () => dispatch({ type: "close_candidates" });
 
   const startSetting = (label: string) => {
     const id = requestId();
@@ -103,7 +112,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           className="quiet"
           type="button"
           onClick={() => {
-            closeFileSearch();
+            closeCandidates();
             setShowSettings(true);
             readSettings();
           }}
@@ -190,11 +199,17 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             canStop={state.status.actions.canStop}
             references={references}
             fileSearch={fileSearch}
+            commandSearch={commandSearch}
+            commandPrefilled={state.commandPrefilled}
             promptError={state.promptError}
             onDraftChange={(text) => dispatch({ type: "edit", text })}
             onFileQuery={searchFiles}
-            onCloseFileSearch={closeFileSearch}
+            onCommandQuery={searchCommands}
+            onCloseCandidates={closeCandidates}
             onChooseFile={(requestId, id) => dispatch({ type: "choose_file", requestId, id })}
+            onChooseCommand={(requestId, name) =>
+              dispatch({ type: "choose_command", requestId, name })
+            }
             onOpenReference={(id) => send({ type: "open_reference", id })}
             onRemoveReference={(id) => dispatch({ type: "remove_reference", id })}
             onSubmit={submit}
