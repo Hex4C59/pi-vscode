@@ -14,6 +14,7 @@ const status: SidebarStatus = {
   actions: {
     canPrompt: true,
     canStop: false,
+    canEnqueue: false,
     canManageSessions: true,
     canChangeSettings: true,
     canOpenPiTerminal: false,

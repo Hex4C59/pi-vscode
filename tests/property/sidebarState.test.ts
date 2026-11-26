@@ -74,6 +74,7 @@ const snapshot = fc
     const actions = {
       canPrompt: phase === "idle",
       canStop: phase === "running",
+      canEnqueue: phase === "running",
       canManageSessions: phase === "idle",
       canChangeSettings: phase === "idle",
       canOpenPiTerminal: false,
@@ -307,6 +308,7 @@ test("SIDEBAR-P01 设置成功后新模型成为确认值，候选按请求登�
       actions: {
         canPrompt: true,
         canStop: false,
+        canEnqueue: false,
         canManageSessions: true,
         canChangeSettings: true,
         canOpenPiTerminal: false,

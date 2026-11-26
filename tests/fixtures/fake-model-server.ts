@@ -8,6 +8,12 @@ export const editedText = "edited through Pi";
 export const writtenText = "written through Pi";
 export const finalText = "Pi verified";
 export const slowText = "正在流式输出";
+export const queuePromptText = "E2E 队列";
+export const queueSteeringText = "E2E 插话内容";
+export const queueFollowUpText = "E2E 追加内容";
+export const queueReplyText = "队列已处理";
+// 插话要在流式回复期间提交，给桌面输入留出足够的窗口。
+const queueHoldMs = 5_000;
 
 type ModelMessage = {
   role: string;
@@ -71,6 +77,26 @@ export async function startFakeModel() {
       res.once("close", () => {
         if (!res.writableEnded) cancelled++;
       });
+      return;
+    }
+    // 队列用例：先持续输出，结束后再由 Pi 投递排队中的插话。
+    if (last.role === "user" && text.includes(queuePromptText)) {
+      send({ content: slowText });
+      const timer = setTimeout(() => {
+        if (res.writableEnded) return;
+        send({}, "stop");
+        res.end("data: [DONE]\n\n");
+      }, queueHoldMs);
+      res.once("close", () => {
+        clearTimeout(timer);
+        if (!res.writableEnded) cancelled++;
+      });
+      return;
+    }
+    if (last.role === "user" && text.includes(queueSteeringText)) {
+      send({ content: queueReplyText });
+      send({}, "stop");
+      res.end("data: [DONE]\n\n");
       return;
     }
     const edit = {

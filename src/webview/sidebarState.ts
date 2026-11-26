@@ -79,6 +79,7 @@ const offlineStatus: SidebarStatus = {
   actions: {
     canPrompt: false,
     canStop: false,
+    canEnqueue: false,
     canManageSessions: false,
     canChangeSettings: false,
     canOpenPiTerminal: false,
@@ -187,6 +188,11 @@ export function sidebarReducer(
     }
     case "draft":
       return { ...editDraft(state, message.text), commandPrefilled: true };
+    case "draft_append": {
+      // 停止时取回的队列文字接在用户当前文字后面，不动引用。
+      const draft = state.draft.trim() ? `${state.draft}\n\n${message.text}` : message.text;
+      return editDraft(state, draft);
+    }
     case "reference_scope":
       if (message.scopeId === state.referenceScope) return state;
       return {

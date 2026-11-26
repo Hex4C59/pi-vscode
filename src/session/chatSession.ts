@@ -5,6 +5,7 @@ import type {
   AgentEvent,
   AgentModel,
   AgentPort,
+  AgentQueue,
   AgentStartupFailure,
   AgentUiRequest,
   AgentWritePreview,
@@ -24,10 +25,15 @@ export type SessionDialog = { id: string; title: string } & (
   | { method: "editor"; prefill?: string }
 );
 
+/** 普通提问、运行中的插话与追加。 */
+export type PromptMode = "prompt" | "steer" | "follow_up";
+
 /** 页面据此启用操作；会话是唯一决定者。 */
 export interface SessionActions {
   canPrompt: boolean;
   canStop: boolean;
+  /** 运行中可以插话或追加。 */
+  canEnqueue: boolean;
   canManageSessions: boolean;
   canChangeSettings: boolean;
   canOpenPiTerminal: boolean;
@@ -41,6 +47,8 @@ export interface SessionStatus {
   session?: { id: string; name?: string };
   message?: string;
   dialog?: SessionDialog;
+  /** Pi 待投递的队列；空队列时省略。 */
+  queue?: { steering: string[]; followUp: string[] };
   startupDiagnostic?: AgentStartupFailure;
   actions: SessionActions;
 }
@@ -57,7 +65,9 @@ export type SessionUpdate =
   | { type: "snapshot"; entries: TranscriptEntry[]; status: SessionStatus }
   | { type: "status"; status: SessionStatus }
   | { type: "entry"; entry: TranscriptEntry }
-  | { type: "draft"; text: string };
+  | { type: "draft"; text: string }
+  /** 把停止时取回的队列文字接在页面草稿后面。 */
+  | { type: "draft_append"; text: string };
 
 /** 手动可控的 Promise；用于先占住提问接受流程再发起 RPC。 */
 function deferred<T>() {
@@ -105,6 +115,7 @@ export class ChatSession {
       actions: {
         canPrompt: false,
         canStop: false,
+        canEnqueue: false,
         canManageSessions: false,
         canChangeSettings: false,
         canOpenPiTerminal: false,
@@ -156,46 +167,54 @@ export class ChatSession {
     }
   }
 
-  /** 准备附件时先占住会话，轮次开始后仍由 Pi 报告何时结算。 */
+  /** 普通提问只能在空闲时提交，插话和追加只能在运行中提交。 */
   async submitPrompt(
     text: string,
     prepare?: () => Promise<PreparedPrompt | undefined>,
+    mode: PromptMode = "prompt",
   ): Promise<boolean> {
     const connection = this.connection;
-    if (!connection || this.acceptingPrompt || this.status.phase !== "idle" || !text.trim())
-      return false;
+    const running = this.status.phase === "running";
+    if (!connection || this.acceptingPrompt || !text.trim()) return false;
+    if (mode === "prompt" ? this.status.phase !== "idle" : !running) return false;
     let prompt: PreparedPrompt = { text };
     if (prepare) {
       const sessionId = this.status.session?.id;
-      this.setPhase("working");
+      // 运行中不换成 working，否则侧栏会误判本轮结束。
+      if (mode === "prompt") this.setPhase("working");
       let prepared: PreparedPrompt | undefined;
       try {
         const next = await prepare();
         if (
           this.connection === connection &&
           this.status.session?.id === sessionId &&
-          !this.activeRun &&
-          !this.dialogs.size
+          !this.dialogs.size &&
+          (mode === "prompt" ? !this.activeRun : this.status.phase === "running")
         ) {
           if (next?.images?.length && !this.supportsImages)
             throw new Error("当前模型不支持图片，请切换模型或移除图片。");
           prepared = next;
         }
       } finally {
-        if (prepared === undefined && this.connection === connection) {
+        if (prepared === undefined && mode === "prompt" && this.connection === connection) {
           this.setPhase(this.activeRun ? "running" : "idle");
         }
       }
       if (prepared === undefined) return false;
       prompt = prepared;
     }
-    this.setPhase("running");
+    if (mode === "prompt") this.setPhase("running");
     const { text: message, images } = prompt;
     this.emitEntry(this.transcript.append("user", images?.length ? `${message}\n[图片]` : message));
     // 先占住接受流程，紧接着到达的「停止」必须等它结算。
     const gate = deferred<PromptDisposition>();
     this.acceptingPrompt = gate.promise;
-    const acceptance = connection.submitPrompt(message, images);
+    const acceptance =
+      mode === "prompt"
+        ? connection.submitPrompt(message, images)
+        : mode === "steer"
+          ? connection.steer(message, images)
+          : connection.followUp(message, images);
     acceptance.then(gate.resolve, gate.reject);
     try {
       const disposition = await gate.promise;
@@ -215,7 +234,7 @@ export class ChatSession {
     }
   }
 
-  /** 关闭本轮弹窗，等待 Pi 停止生成和执行工具。 */
+  /** 停止本轮全部工作：先清空队列再中止，把未投递的文字还给页面。 */
   async stop() {
     const connection = this.connection;
     if (!connection || this.status.phase !== "running") return;
@@ -225,6 +244,18 @@ export class ChatSession {
       // 等 Pi 收下提问，期间侧栏可能已断开这条连接。
       await this.acceptingPrompt?.catch(() => undefined);
       if (this.connection !== connection) return;
+      // Pi 会继续执行仍在队列里的消息，先清空才能真的停下。
+      let cleared: AgentQueue | undefined;
+      try {
+        cleared = await connection.clearQueue();
+      } catch (error) {
+        if (this.connection !== connection) return;
+        this.emitEntry(this.transcript.append("error", String(error)));
+      }
+      if (this.connection !== connection) return;
+      this.status.queue = undefined;
+      const restored = cleared ? [...cleared.steering, ...cleared.followUp].join("\n\n") : "";
+      if (restored) this.emit({ type: "draft_append", text: restored });
       await connection.stop();
       if (this.connection !== connection) return;
       for (const entry of this.transcript.finishRun(true)) this.emitEntry(entry);
@@ -398,6 +429,7 @@ export class ChatSession {
     this.acceptingPrompt = undefined;
     this.dialogs.clear();
     this.status.model = undefined;
+    this.status.queue = undefined;
     this.exiting = Promise.all([this.exiting, connection.dispose()]).then(() => undefined);
     for (const entry of this.transcript.finishRun(false)) this.emitEntry(entry);
   }
@@ -452,6 +484,7 @@ export class ChatSession {
     const history = await connection.getEntries();
     if (this.connection !== connection) return;
     this.applyState(state);
+    this.status.queue = undefined;
     this.transcript.replace(history);
     this.publishSnapshot();
   }
@@ -506,6 +539,7 @@ export class ChatSession {
       actions: {
         canPrompt: idle,
         canStop: running,
+        canEnqueue: running,
         canManageSessions: idle,
         canChangeSettings: idle,
         canOpenPiTerminal: this.status.startupDiagnostic !== undefined,
@@ -684,13 +718,22 @@ export class ChatSession {
       }
       case "agent_settled": {
         this.activeRun = false;
+        const hadQueue = this.status.queue !== undefined;
+        this.status.queue = undefined;
         const changed = this.transcript.finishRun(event.aborted || this.isStopping());
         for (const entry of changed) this.emitEntry(entry);
         if (!this.isStopping()) {
           if (event.aborted) this.emitEntry(this.transcript.append("notice", "已停止。"));
           this.refreshTarget();
           if (this.status.phase === "running") this.setPhase("idle");
-        }
+          else if (hadQueue) this.publishStatus();
+        } else if (hadQueue) this.publishStatus();
+        break;
+      }
+      case "queue_update": {
+        const { steering, followUp } = event.queue;
+        this.status.queue = steering.length || followUp.length ? { steering, followUp } : undefined;
+        this.publishStatus();
         break;
       }
       case "extension_ui_request":

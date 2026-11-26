@@ -44,6 +44,7 @@ test("SIDEBAR-P01 页面通道先装监听再发 ready，卸载时解绑", () =>
       actions: {
         canPrompt: true,
         canStop: false,
+        canEnqueue: false,
         canManageSessions: true,
         canChangeSettings: true,
         canOpenPiTerminal: false,

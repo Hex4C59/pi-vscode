@@ -42,10 +42,14 @@ export interface SidebarStatus {
   thinkingLevel?: string;
   message?: string;
   dialog?: SidebarDialog;
+  /** Pi 当前待投递的队列；空队列时省略。 */
+  queue?: { steering: string[]; followUp: string[] };
   startupDiagnostic?: SidebarStartupDiagnostic;
   actions: {
     canPrompt: boolean;
     canStop: boolean;
+    /** 运行中可以插话或追加。 */
+    canEnqueue: boolean;
     canManageSessions: boolean;
     canChangeSettings: boolean;
     canOpenPiTerminal: boolean;
@@ -111,6 +115,8 @@ export type HostToWebview =
   | { type: "status"; status: SidebarStatus }
   | { type: "entry"; entry: SidebarEntry }
   | { type: "draft"; text: string }
+  /** 把取回的队列文字接在当前草稿后，保留引用。 */
+  | { type: "draft_append"; text: string }
   | { type: "prompt_result"; requestId: string; accepted: boolean; error?: string }
   | { type: "reference_scope"; scopeId: string }
   | { type: "selection_added"; scopeId: string; reference: SidebarSelectionReference }
@@ -142,7 +148,13 @@ export type WebviewToHost =
         | "attach_image"
         | "open_pi_terminal";
     }
-  | { type: "prompt"; requestId: string; text: string; referenceIds: string[] }
+  | {
+      type: "prompt";
+      requestId: string;
+      text: string;
+      referenceIds: string[];
+      mode?: "steer" | "follow_up";
+    }
   | {
       type: "paste_image";
       requestId: string;

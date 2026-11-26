@@ -23,6 +23,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
     return createSidebarState(saved?.draft, saved?.referenceScope, saved?.references);
   });
   const [showSettings, setShowSettings] = useState(false);
+  const [queueMode, setQueueMode] = useState<"steer" | "follow_up">("steer");
   const [pendingSetting, setPendingSetting] = useState<string | undefined>();
   const nextId = useRef(0);
   const { draft, referenceScope, references, fileSearch, commandSearch, pendingPastedImage } =
@@ -52,11 +53,14 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   const submit = () => {
     const id = requestId();
     dispatch({ type: "submit", requestId: id });
+    // 运行中按当前模式插话或追加，其余情况仍是普通提问。
+    const mode = state.status.actions.canEnqueue ? queueMode : undefined;
     send({
       type: "prompt",
       requestId: id,
       text: draft,
       referenceIds: references.map(({ id }) => id),
+      ...(mode ? { mode } : {}),
     });
   };
 
@@ -236,8 +240,15 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           />
           <Composer
             draft={draft}
-            canSend={state.status.actions.canPrompt && !state.pendingPrompt && !pendingPastedImage}
+            canSend={
+              (state.status.actions.canPrompt || state.status.actions.canEnqueue) &&
+              !state.pendingPrompt &&
+              !pendingPastedImage
+            }
             canStop={state.status.actions.canStop}
+            canEnqueue={state.status.actions.canEnqueue}
+            queueMode={queueMode}
+            queue={state.status.queue}
             isPastingImage={Boolean(pendingPastedImage)}
             references={references}
             fileSearch={fileSearch}
@@ -255,6 +266,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             }
             onOpenReference={(id) => send({ type: "open_reference", id })}
             onRemoveReference={(id) => dispatch({ type: "remove_reference", id })}
+            onQueueMode={setQueueMode}
             onSubmit={submit}
             onStop={() => send({ type: "stop" })}
           />

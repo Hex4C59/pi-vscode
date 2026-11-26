@@ -343,7 +343,8 @@ test("SESSION-02 等 Pi 接受提问后再发送中止", async () => {
     await writeFile(join(cwd, "accept"), "");
     await Promise.all([prompt, stop]);
     expect(await readFile(join(cwd, "commands"), "utf8")).toBe(
-      "get_state\nget_entries\nprompt\naccepted\nabort\n",
+      // 停止全部要在提问被接受后先清空队列，再中止本轮。
+      "get_state\nget_entries\nprompt\naccepted\nclear_queue\nabort\n",
     );
     expect(phase(messages)).toBe("idle");
     expect(messages).toContainEqual(
@@ -598,6 +599,9 @@ function createSwitchFixture() {
       prompts.push(text);
       return new Promise((resolve) => acceptances.push(resolve));
     },
+    steer: () => Promise.resolve("queued" as const),
+    followUp: () => Promise.resolve("queued" as const),
+    clearQueue: () => Promise.resolve({ steering: [], followUp: [] }),
     stop: () => Promise.resolve(),
     newSession() {
       newCalls += 1;

@@ -87,6 +87,9 @@ function createPort() {
       acceptances.push(acceptance);
       return acceptance.promise;
     },
+    steer: () => Promise.resolve("queued" as const),
+    followUp: () => Promise.resolve("queued" as const),
+    clearQueue: () => Promise.resolve({ steering: [], followUp: [] }),
     stop() {
       calls.push({ op: "abort" });
       const stopped = deferred<void>();
@@ -320,6 +323,9 @@ function createSessions() {
           acceptances.push(acceptance);
           return acceptance.promise;
         },
+        steer: () => Promise.resolve("queued" as const),
+        followUp: () => Promise.resolve("queued" as const),
+        clearQueue: () => Promise.resolve({ steering: [], followUp: [] }),
         stop: () => Promise.resolve(),
         newSession: () => Promise.resolve({ cancelled: false }),
         listModels: () => Promise.resolve([]),
@@ -586,6 +592,9 @@ function createSwitchFixture(initial: "a" | "b") {
       prompts.push(text);
       return Promise.resolve("handled");
     },
+    steer: () => Promise.resolve("queued" as const),
+    followUp: () => Promise.resolve("queued" as const),
+    clearQueue: () => Promise.resolve({ steering: [], followUp: [] }),
     stop: () => Promise.resolve(),
     newSession() {
       newCalls += 1;
@@ -791,6 +800,9 @@ function createCommandFixture() {
     },
     listCommands: () => Promise.resolve([]),
     submitPrompt: () => new Promise((resolve) => acceptances.push(resolve)),
+    steer: () => Promise.resolve("queued" as const),
+    followUp: () => Promise.resolve("queued" as const),
+    clearQueue: () => Promise.resolve({ steering: [], followUp: [] }),
     stop: () => Promise.resolve(),
     newSession: () => Promise.resolve({ cancelled: false }),
     listModels: () => Promise.resolve([]),

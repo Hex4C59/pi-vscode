@@ -8,7 +8,7 @@ import {
   type WebviewToHost,
 } from "../../contracts/sidebar";
 import type { AgentCommand, AgentWritePreview } from "../../session/agentPort";
-import type { ChatSession } from "../../session/chatSession";
+import type { ChatSession, PromptMode } from "../../session/chatSession";
 import type { SessionSummary } from "../../session/sessionHistory";
 import type { Attachments } from "./attachments";
 import type { SelectionLocation, SelectionSnapshot } from "./selection";
@@ -25,7 +25,7 @@ export interface ChatBridgeDependencies {
   snapshot(): SidebarSnapshot;
   subscribe(listener: (update: HostToWebview) => void): () => void;
   connect(): Promise<void>;
-  submitPrompt(text: string): Promise<boolean>;
+  submitPrompt(text: string, mode?: PromptMode): Promise<boolean>;
   readSettings(): Promise<SidebarSettingsCandidates>;
   setModel(model: SidebarModel): Promise<SidebarSettingsCandidates>;
   setThinkingLevel(level: string): Promise<SidebarSettingsCandidates>;
@@ -93,7 +93,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
             void dependencies.connect();
             return;
           case "prompt":
-            void dependencies.submitPrompt(message.text).then(
+            void dependencies.submitPrompt(message.text, promptMode(message.mode)).then(
               (accepted) => send({ type: "prompt_result", requestId: message.requestId, accepted }),
               () => send({ type: "prompt_result", requestId: message.requestId, accepted: false }),
             );
@@ -188,6 +188,11 @@ function isRequestId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
+/** 只把侧栏的两种运行中提交方式当作插话或追加，其他值按普通提问处理。 */
+function promptMode(value: unknown): PromptMode | undefined {
+  return value === "steer" || value === "follow_up" ? value : undefined;
+}
+
 /** 组装宿主：页面动作先校验字段，再交给会话或工作台。 */
 export function createChatHost(dependencies: ChatHostDependencies) {
   const { session, attachments } = dependencies;
@@ -278,6 +283,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         requestId,
         text,
         referenceIds,
+        mode,
       }: Extract<WebviewToHost, { type: "prompt" }>) => {
         if (!isRequestId(requestId) || typeof text !== "string") return;
         if (!Array.isArray(referenceIds) || !referenceIds.every(isRequestId)) {
@@ -301,7 +307,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
               return alive ? prepared : undefined;
             }
           : undefined;
-        void session.submitPrompt(text, prepare).then(
+        void session.submitPrompt(text, prepare, promptMode(mode)).then(
           (accepted) => send({ type: "prompt_result", requestId, accepted }),
           (error: Error) =>
             send({ type: "prompt_result", requestId, accepted: false, error: error.message }),

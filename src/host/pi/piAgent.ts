@@ -13,6 +13,7 @@ import type {
   AgentImage,
   AgentModel,
   AgentPort,
+  AgentQueue,
   AgentStartupFailure,
   AgentState,
   AgentToolCall,
@@ -126,6 +127,11 @@ function agentEvent(event: PiEvent): AgentEvent | undefined {
       return { type: event.type };
     case "agent_settled":
       return { type: event.type, aborted: event.aborted };
+    case "queue_update":
+      return {
+        type: event.type,
+        queue: { steering: [...event.steering], followUp: [...event.followUp] },
+      };
     case "message_update":
       if (event.assistantMessageEvent.type === "text_delta")
         return { type: "assistant_delta", text: event.assistantMessageEvent.delta };
@@ -277,6 +283,24 @@ class PiConnection implements AgentConnection {
   async submitPrompt(text: string, images?: AgentImage[]): Promise<PromptDisposition> {
     const { data } = await this.rpc.request({ type: "prompt", message: text, images });
     return data.disposition;
+  }
+
+  /** 把插话交给 Pi 排队，工具执行完后投递。 */
+  async steer(text: string, images?: AgentImage[]): Promise<PromptDisposition> {
+    const { data } = await this.rpc.request({ type: "steer", message: text, images });
+    return data.disposition;
+  }
+
+  /** 把追加消息交给 Pi，本轮没有更多工具和插话再投递。 */
+  async followUp(text: string, images?: AgentImage[]): Promise<PromptDisposition> {
+    const { data } = await this.rpc.request({ type: "follow_up", message: text, images });
+    return data.disposition;
+  }
+
+  /** 清空待投递队列，返回 Pi 取出的文本。 */
+  async clearQueue(): Promise<AgentQueue> {
+    const { data } = await this.rpc.request({ type: "clear_queue" });
+    return { steering: data.steering, followUp: data.followUp };
   }
 
   /** 等待 Pi 确认已处理本轮中止请求。 */
