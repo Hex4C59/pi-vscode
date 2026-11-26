@@ -3,7 +3,11 @@
   "displayName": "Pi",
   "description": "Use Pi as a coding agent in the Secondary Side Bar.",
   "version": "0.0.1",
-  "publisher": "local",
+  "publisher": "hex4c59",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Hex4C59/pi-vscode.git"
+  },
   "engines": {
     "vscode": "^1.106.0"
   },

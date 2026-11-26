@@ -53,7 +53,7 @@ PI_E2E_EDITOR=/usr/share/code/code PI_E2E_OZONE_PLATFORM=headless npm run test:e
 验证安装包时，先用 `vsce` 打包当前工作区，再指定产物。每条用例都会把 VSIX 装入独立的扩展目录。
 
 ```sh
-npm exec --yes --package @vscode/vsce -- vsce package --allow-missing-repository --out out/pi-vscode-0.0.1.vsix
+npm exec --yes --package @vscode/vsce -- vsce package --out out/pi-vscode-0.0.1.vsix
 PI_E2E_EDITOR=/usr/share/code/code PI_E2E_VSIX=out/pi-vscode-0.0.1.vsix npm run test:e2e
 ```
 

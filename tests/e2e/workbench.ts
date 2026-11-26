@@ -1,4 +1,6 @@
 // 工作台操作：集中定位 VS Code 界面，用键盘和鼠标完成用户动作。
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { until, type Cdp } from "./cdp";
 
 const secondary = ".part.auxiliarybar";
@@ -6,6 +8,12 @@ const quickInput = ".quick-input-widget";
 const terminalRows = ".xterm-screen .xterm-rows";
 const notificationToast = ".notification-toast";
 const modifier = process.platform === "darwin" ? 4 : 2;
+// Webview 的 target URL 用扩展 ID 定位；跟 package.json 的 publisher 保持同一来源。
+const manifest = JSON.parse(readFileSync(resolve("package.json"), "utf8")) as {
+  publisher: string;
+  name: string;
+};
+const extensionId = `${manifest.publisher}.${manifest.name}`;
 
 /** Quick Pick 一行里的三个展示字段，来源 detail 在第二行。 */
 export type QuickPickItem = {
@@ -134,7 +142,7 @@ export function workbench(cdp: Cdp, page: string) {
     pane = await cdp.attach(
       "Pi Webview",
       (target) =>
-        target.url.includes("vscode-webview") && target.url.includes("extensionId=local.pi-vscode"),
+        target.url.includes("vscode-webview") && target.url.includes(`extensionId=${extensionId}`),
     );
   }
 
