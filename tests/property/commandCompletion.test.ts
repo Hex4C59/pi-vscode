@@ -10,6 +10,7 @@ import {
 } from "../../src/webview/sidebarState";
 const status: SidebarStatus = {
   phase: "idle",
+  permissions: { selected: "confirm", applied: "confirm" },
   session: { id: "session-a" },
   actions: {
     canPrompt: true,

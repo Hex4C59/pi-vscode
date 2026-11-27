@@ -11,6 +11,7 @@
 | 按 Ctrl+Shift+P（macOS 为 Cmd+Shift+P），运行 `Pi: 打开侧栏` | Secondary Side Bar、Pi、会话控件 `#session` | Pi 位于辅助侧栏，会话控件可用且带会话 ID |
 | 在资源管理器打开 `fixture.txt`，按 Ctrl+A 或 Cmd+A，点击「＋ 选区」 | 编辑器、`#attach`、`#references`、`#prompt` | 列表显示 `fixture.txt:1`，输入框仍是原文字 |
 | 输入 `E2E 修改文件` 后按 Enter | `#prompt` | 实际模型请求含改动描述、行号标签和选中正文 |
+| 发起新建或编辑文件 | `#prompt`、`#permission-mode` | 默认确认模式下等待写入前 Diff 审批；只读和自动模式的行为见 E2E-27 |
 | 选择「查看 Diff」，审阅后点击「允许」 | `#interaction`、`#write-preview`、只读 Diff、`#write-allow` | Pi 的 `edit` 等待审批。Diff 展示原文与拟写文本，磁盘文件在允许前保持原文 |
 | 展开 edit 工具记录 | `.tool summary`、完成标记 `[data-status="done"]` | 卡片显示完成和目标路径，磁盘文件变为 `edited through Pi` |
 | 等待回复 | `.assistant`、`#prompt`、`#references` | 显示加粗文本和代码块，草稿与引用清空，远程图片不渲染 |
@@ -61,7 +62,8 @@
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
 | 打开 Settings，在模型下拉框选择扩展模型 | `#settings-open`、`#settings-model-select`、`#settings-model` | 候选里有 `fixture-ext/fixture-tool-model`；选中后确认值为 `fixture-ext/fixture-tool-model` |
-| 发送 `AC-05 调用扩展工具` | `#prompt`、`.tool`、`.entry.notice`、`.assistant` | 本地模型收到该提问；工具卡片为 `fixture_rpc_tool` 且完成，展开后输出 `AC-05 工具结果`；出现通知 `AC-05 钩子通知`；回复为 `AC-05 固定回复` |
+| 发送 `AC-05 调用扩展工具`，批准扩展工具 | `#prompt`、`#interaction`、`#tool-allow` | 显示 `fixture_rpc_tool` 及参数，允许后才执行 |
+| 等待工具完成 | `.tool`、`.entry.notice`、`.assistant` | 本地模型收到该提问；工具卡片为 `fixture_rpc_tool` 且完成，展开后输出 `AC-05 工具结果`；出现通知 `AC-05 钩子通知`；回复为 `AC-05 固定回复` |
 
 ## AC-06 命令失败后继续提问
 
@@ -240,3 +242,24 @@
 | 发送会持续流式输出的提问，输入后续要求并选「追加」 | `#prompt`、`#mode-follow-up`、`#queue` | 队列区显示这条并标为追加，本轮仍在运行，停止按钮可见 |
 | 点击「停止」 | `#stop`、`#queue`、`#prompt` | 队列区清空，追加文字回到草稿。Pi 先收到 `clear_queue` 再收到 `abort` |
 | 再次发送同一提问，在流式回复中选「插话」并提交 | `#mode-steer`、`#queue` | 队列区标为插话。本轮结束后，Pi 的下一次模型请求包含这段文字 |
+
+## E2E-26 确认 Shell、扩展工具与嵌套调用
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 在默认确认模式请求 Shell 写入，再拒绝 | `#permission-applied`、`#tool-deny` | 显示工具名和参数，拒绝前后目标文件都不存在 |
+| 再次请求，收起重开侧栏，然后允许 | `#interaction[data-approval-id]`、`#tool-allow` | 恢复同一审批，批准后才出现命令生成的文件 |
+| 请求第三方工具，先停止，再重试并允许 | `#stop`、`#tool-allow` | 作者的只读提示不跳过审批；停止不产生文件，重试批准后产生文件 |
+| 同一模型消息有两个工具，批准第一个，在第二个审批时停止 | `#tool-allow`、`#stop` | 已批准但未执行的同批工具也不产生文件 |
+| 批准会发起嵌套 bash 的扩展工具，然后拒绝子调用 | `#interaction`、`#tool-deny` | 子调用再次请求批准；外层工具返回子调用失败信息，磁盘无嵌套命令的副作用 |
+
+## E2E-27 切换权限后保留会话，重载保留选择
+
+| 用户动作 | 定位 | 预期结果 |
+| --- | --- | --- |
+| 空会话切换到只读，再请求读取文件 | `#permission-mode`、`#permission-applied`、`#session` | 新模式经 Pi 确认后生效，会话 ID 不变，内置 read 成功 |
+| 分别请求 edit、bash 和第三方工具 | 工具卡片、实际磁盘文件 | 三者均失败并说明只读限制，没有写入副作用 |
+| 切到自动执行，再运行相同三类操作 | `#permission-mode`、工具卡片 | 同一会话与历史保留，不出现审批，文件与命令结果正确 |
+| 重载窗口并重开侧栏，再切回确认 | `#permission-applied`、`#entries`、`#session` | 恢复自动模式、原会话和历史，仍可切回确认 |
+
+空会话首次提问前的模型与推理档位恢复另由真实 Pi 用例 `PERMISSION-07` 验证；落盘后的身份与历史由 `PERMISSION-08` 验证。

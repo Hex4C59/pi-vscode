@@ -336,3 +336,19 @@ function deferred<T>() {
 **什么行为。** 找到图片文件时，取消这次默认的文本插入并读取图片。只有文本时由浏览器处理。Webview 将 `ArrayBuffer` 传给宿主，宿主验证容量和文件头后保存快照。页面只持久化标签和标识。
 
 **对应代码。** `src/webview/composer.tsx` 接收粘贴事件，`src/webview/chatApp.tsx` 读取并发送图片，`src/host/vscode/chatBridge.ts` 和 `src/host/vscode/attachments.ts` 签发图片引用。
+
+## Pi 的工具来源与只读提示
+
+**是什么。** `pi.getAllTools()` 返回当前工具注册表，`sourceInfo` 说明工具的内置或扩展来源。`annotations.readOnlyHint` 是工具作者提供的行为提示。
+
+**什么行为。** 同名扩展工具可以覆盖内置工具，来源随注册表更新；不能只凭名称或只读提示放行。权限扩展每次调用都查当前来源，并单独识别自己注册的文件工具，避免第三方同名工具跳过审批。
+
+**对应代码。** `src/host/pi/toolPermissions.ts` 的 `session_start` 记录本扩展文件工具的来源，`tool_call` 检查本次实际使用的来源。
+
+## Pi 的工具钩子、嵌套调用与取消
+
+**是什么。** `tool_call` 在工具执行前触发，可返回阻止原因。扩展工具的 `ctx.executeTool()` 通过同一管线发起嵌套调用。`ctx.signal` 是本轮运行的取消信号。
+
+**什么行为。** `ctx.ui.confirm(..., { signal })` 在信号中止后结束等待；取消返回 false。Pi 并行批次先完成工具审批，再启动获准工具。因此停止时必须先发出 abort，再取消工具审批，避免解除最后一个审批等待时启动同批其他工具。扩展直接使用 fs 或 spawn 不经过这个管线。
+
+**对应代码。** `src/host/pi/toolPermissions.ts` 在钩子中等待确认并传入 signal；`src/session/chatSession.ts` 暂存停止期间的工具审批，清队列、发 abort 后才发送取消；`tests/fixtures/permissionTools.ts` 演示嵌套调用。

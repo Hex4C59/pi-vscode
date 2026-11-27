@@ -31,13 +31,15 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | [src/host/pi/piSessionHistory.ts](src/host/pi/piSessionHistory.ts) | 用 Pi SDK 查询当前工作区的会话目录，解析会话目录配置。 |
 | [src/host/pi/piRpc.ts](src/host/pi/piRpc.ts) | 管理 Pi 子进程，按 LF 分帧、按请求 ID 和命令名匹配响应，单独回应扩展弹窗。 |
 | [src/host/pi/piLauncher.ts](src/host/pi/piLauncher.ts) | 按随包清单定位 CLI，从宿主 PATH 解析 Node，生成会话恢复参数并为 RPC 加载写入审批扩展。 |
-| [src/host/pi/writeApproval.ts](src/host/pi/writeApproval.ts) | 用 Pi 内置 `edit` 和 `write` 计算拟写内容，确认后复核原文再写入。 |
+| [src/host/pi/toolPermissions.ts](src/host/pi/toolPermissions.ts) | 在 Pi 工具调用前应用只读、确认或自动模式；确认模式保留 `edit`、`write` 的写入前 Diff，写前复核原文。 |
+| [src/host/pi/toolPermissionsProtocol.ts](src/host/pi/toolPermissionsProtocol.ts) | 约定启动模式、权限就绪事件和带调用 ID 的工具确认。 |
 | [src/host/vscode/piTerminal.ts](src/host/vscode/piTerminal.ts) | 用终端启动参数打开原生 Pi 终端，并登记释放。 |
 | [src/contracts/sidebar.ts](src/contracts/sidebar.ts) | 定义宿主与 Webview 共用的消息类型，含按请求 ID 匹配的提问、设置、命令候选和文件候选回执。 |
 | [src/webview/main.tsx](src/webview/main.tsx)、[chatApp.tsx](src/webview/chatApp.tsx) | 取一次 Webview API，用 `createRoot` 挂载，组合会话、记录、设置和输入区。 |
 | [src/webview/sidebarState.ts](src/webview/sidebarState.ts)、[useSidebar.ts](src/webview/useSidebar.ts) | 按 ID 合并记录、推进草稿版本、按请求匹配回执。先装监听再发 ready。 |
 | [src/webview/composer.tsx](src/webview/composer.tsx)、[commandQuery.ts](src/webview/commandQuery.ts)、[fileReferenceQuery.ts](src/webview/fileReferenceQuery.ts) | 定位光标处的 `/` 命令和 `@` 文件查询，共用候选交互，处理截图粘贴、运行中的插话与追加模式、队列区、选区跳转、引用移除和输入法。 [侧栏样式](media/chat.css) |
 | [src/webview/transcriptView.tsx](src/webview/transcriptView.tsx)、[dialogView.tsx](src/webview/dialogView.tsx) | 渲染净化后的 Markdown、工具卡片与待答提示。 |
+| [src/webview/permissionPicker.tsx](src/webview/permissionPicker.tsx) | 在输入区显示所选与生效权限，空闲时可切换。 |
 | [src/webview/sessionPicker.tsx](src/webview/sessionPicker.tsx)、[settingsView.tsx](src/webview/settingsView.tsx) | 顶部会话控件与设置页；操作用性来自会话状态。 |
 
 ## 状态归属
@@ -50,7 +52,9 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 - **设置**的确认值来自 `ChatSession` 的 `get_state`；候选从当前连接读取，成功回执带会话 ID，页面据此拒绝旧会话的迟到结果。
 - **队列**以 Pi 的 `queue_update` 为准。宿主只保留最近一次事件给的插话与追加文本，`agent_settled`、会话切换和断开时清空。普通提问只在空闲时提交，插话与追加只在运行中提交。停止全部先发 `clear_queue` 再发 `abort`，取回的文字通过 `draft_append` 接在页面草稿后。
 - **命令候选**随当前 Pi 会话读取，和「＋ 命令」共用扩展命令目录。页面按请求 ID、会话 ID 和草稿版本接受候选。补全在页面替换命令名，再经提问路径提交执行。
+- **工具权限**由工作区保存选择，`ChatSession` 分开记录所选和生效模式。启动参数把模式交给随包权限扩展，Pi 适配器确认就绪后才开放操作。空闲切换时等旧进程退出，再按明确的文件或 ID 目标恢复会话；未落盘的模型与推理档位在连接完成前恢复。只读只信任内置读取与搜索工具的来源，扩展同名覆盖仍需确认或被阻止。
 - **写入审批**的批准对应 Pi 发出的确认 ID 和当次原文。宿主保留待答预览，侧栏只收到工具、路径和状态。Pi 核对磁盘字节后执行写入，原文变化时发出新的确认。
+- **通用工具审批**以调用 ID 关联 Shell 和扩展工具，工具结算、停止、轮次收尾及断开使请求失效。停止时立即隐藏工具审批并先清队列，再发中止与取消，避免解除审批等待后启动同批已批准的工具。
 
 ## 验证入口
 

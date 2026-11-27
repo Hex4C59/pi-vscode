@@ -5,6 +5,7 @@ import type { CommandQuery } from "./commandQuery";
 import { Composer } from "./composer";
 import { DialogView } from "./dialogView";
 import type { FileReferenceQuery } from "./fileReferenceQuery";
+import { PermissionPicker } from "./permissionPicker";
 import { SessionPicker } from "./sessionPicker";
 import { SettingsView } from "./settingsView";
 import { createSidebarState, sidebarReducer } from "./sidebarState";
@@ -237,6 +238,10 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             onAnswer={(value) =>
               dialog ? send({ type: "dialog", id: dialog.id, value }) : undefined
             }
+          />
+          <PermissionPicker
+            status={state.status}
+            onChange={(mode) => send({ type: "set_permission_mode", mode })}
           />
           <Composer
             draft={draft}

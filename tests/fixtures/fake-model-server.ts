@@ -12,8 +12,6 @@ export const queuePromptText = "E2E 队列";
 export const queueSteeringText = "E2E 插话内容";
 export const queueFollowUpText = "E2E 追加内容";
 export const queueReplyText = "队列已处理";
-// 插话要在流式回复期间提交，给桌面输入留出足够的窗口。
-const queueHoldMs = 5_000;
 
 type ModelMessage = {
   role: string;
@@ -32,6 +30,7 @@ function textOf(message: ModelMessage) {
 
 export async function startFakeModel() {
   let cancelled = 0;
+  const queueReleases = new Set<() => void>();
   const requests: Array<{ role: string; text: string; images?: string[] }> = [];
   const server = createServer(async (req, res) => {
     let raw = "";
@@ -82,13 +81,15 @@ export async function startFakeModel() {
     // 队列用例：先持续输出，结束后再由 Pi 投递排队中的插话。
     if (last.role === "user" && text.includes(queuePromptText)) {
       send({ content: slowText });
-      const timer = setTimeout(() => {
-        if (res.writableEnded) return;
+      // 先确认队列显示再结束输出，让测试不依赖机器的输入速度。
+      const release = () => {
+        queueReleases.delete(release);
         send({}, "stop");
         res.end("data: [DONE]\n\n");
-      }, queueHoldMs);
+      };
+      queueReleases.add(release);
       res.once("close", () => {
-        clearTimeout(timer);
+        queueReleases.delete(release);
         if (!res.writableEnded) cancelled++;
       });
       return;
@@ -96,6 +97,30 @@ export async function startFakeModel() {
     if (last.role === "user" && text.includes(queueSteeringText)) {
       send({ content: queueReplyText });
       send({}, "stop");
+      res.end("data: [DONE]\n\n");
+      return;
+    }
+    if (last.role === "user" && text.includes("E2E 权限 batch")) {
+      send({
+        tool_calls: [
+          {
+            index: 0,
+            id: `batch_shell_${requests.length}`,
+            type: "function",
+            function: {
+              name: "bash",
+              arguments: JSON.stringify({ command: "printf 'batch executed' > batch-result.txt" }),
+            },
+          },
+          {
+            index: 1,
+            id: `batch_extension_${requests.length}`,
+            type: "function",
+            function: { name: "fixture_permission_tool", arguments: "{}" },
+          },
+        ],
+      });
+      send({}, "tool_calls");
       res.end("data: [DONE]\n\n");
       return;
     }
@@ -110,11 +135,18 @@ export async function startFakeModel() {
         content: `${writtenText}\n`,
       },
     };
-    const fileTool = text.includes("E2E 修改文件")
-      ? edit
-      : text.includes("E2E 写入文件")
-        ? write
-        : undefined;
+    const permissionTool = text.includes("E2E 权限 bash")
+      ? { name: "bash", args: { command: "printf 'command executed' > command-result.txt" } }
+      : text.includes("E2E 权限 extension")
+        ? { name: "fixture_permission_tool", args: {} }
+        : text.includes("E2E 权限 nested")
+          ? { name: "fixture_nested_tool", args: {} }
+          : text.includes("E2E 权限 read")
+            ? { name: "read", args: { path: "fixture.txt" } }
+            : undefined;
+    const fileTool =
+      permissionTool ??
+      (text.includes("E2E 修改文件") ? edit : text.includes("E2E 写入文件") ? write : undefined);
     if (last.role === "user" && fileTool && process.env.PI_E2E_INJECT_FAILURE !== "1") {
       send({
         tool_calls: [
@@ -145,6 +177,9 @@ export async function startFakeModel() {
     requests,
     get cancelled() {
       return cancelled;
+    },
+    releaseQueue() {
+      for (const release of queueReleases) release();
     },
     async close() {
       const closed = new Promise<void>((resolve, reject) =>

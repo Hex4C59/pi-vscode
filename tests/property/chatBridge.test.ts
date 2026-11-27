@@ -54,6 +54,7 @@ function snapshot(sessionId = "session-a"): SidebarSnapshot {
     entries: [],
     status: {
       phase: "idle",
+      permissions: { selected: "confirm", applied: "confirm" },
       session: { id: sessionId },
       model,
       thinkingLevel: "low",

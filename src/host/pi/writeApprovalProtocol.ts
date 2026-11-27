@@ -3,7 +3,6 @@ import { isAbsolute } from "node:path";
 import type { AgentWritePreview } from "../../session/agentPort";
 
 export const writeApprovalTitle = "pi-vscode.write-approval";
-export const writeApprovalStatusKey = "pi-vscode.write-approval.ready";
 
 /** 拒绝无法关联到真实审批的确认内容。 */
 export function parseWritePreview(message: string): AgentWritePreview | undefined {

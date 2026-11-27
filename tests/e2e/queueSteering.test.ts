@@ -53,6 +53,7 @@ scenario(
       );
     });
     await step("插话进入下一次模型请求", async () => {
+      desktop.model.releaseQueue();
       await until("模型收到插话并回复", () =>
         desktop.model.requests.some(({ text }) => text.includes(queueSteeringText)),
       );

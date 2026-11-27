@@ -120,6 +120,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
             void dependencies.pickCommand();
             return;
           // 候选和工作台入口由宿主绑定处理。
+          case "set_permission_mode":
           case "search_files":
           case "search_commands":
           case "stop":
@@ -409,6 +410,15 @@ export function createChatHost(dependencies: ChatHostDependencies) {
           case "set_model":
             if (!isRequestId(message.requestId) || !isModel(message.model)) return;
             settings(message.requestId, () => session.setModel(message.model));
+            return;
+          case "set_permission_mode":
+            if (
+              message.mode !== "read_only" &&
+              message.mode !== "confirm" &&
+              message.mode !== "auto"
+            )
+              return;
+            void session.setPermissionMode(message.mode).catch(showError);
             return;
           case "set_thinking_level":
             if (!isRequestId(message.requestId) || typeof message.level !== "string") return;

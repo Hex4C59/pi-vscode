@@ -10,8 +10,11 @@ export type SidebarEntry =
       status: "running" | "done" | "error" | "stopped";
     };
 
+export type SidebarPermissionMode = "read_only" | "confirm" | "auto";
+
 export type SidebarDialog = { id: string; title: string } & (
   | { method: "write_approval"; tool: "edit" | "write"; path: string; refreshed: boolean }
+  | { method: "tool_approval"; tool: string; input: string }
   | { method: "select"; options: string[] }
   | { method: "confirm"; message: string }
   | { method: "input"; placeholder?: string }
@@ -40,6 +43,7 @@ export interface SidebarStatus {
   session?: SidebarSession;
   model?: SidebarModel;
   thinkingLevel?: string;
+  permissions: { selected: SidebarPermissionMode; applied?: SidebarPermissionMode };
   message?: string;
   dialog?: SidebarDialog;
   /** Pi 当前待投递的队列；空队列时省略。 */
@@ -169,4 +173,5 @@ export type WebviewToHost =
   | { type: "open_write_preview"; id: string }
   | { type: "read_settings"; requestId: string }
   | { type: "set_model"; requestId: string; model: SidebarModel }
+  | { type: "set_permission_mode"; mode: SidebarPermissionMode }
   | { type: "set_thinking_level"; requestId: string; level: string };

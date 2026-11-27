@@ -23,12 +23,12 @@ const webview = {
   outfile: "out/chat.js",
 };
 
-const writeApproval = {
+const toolPermissions = {
   ...host,
-  entryPoints: ["src/host/pi/writeApproval.ts"],
-  outfile: "out/writeApproval.js",
+  entryPoints: ["src/host/pi/toolPermissions.ts"],
+  outfile: "out/toolPermissions.js",
 };
-const builds = [host, webview, writeApproval];
+const builds = [host, webview, toolPermissions];
 
 if (process.argv.includes("--watch")) {
   const contexts = await Promise.all(builds.map((options) => esbuild.context(options)));

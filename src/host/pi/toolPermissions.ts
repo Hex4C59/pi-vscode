@@ -1,4 +1,4 @@
-// Pi 审批扩展：用内置 edit 和 write 计算写入内容，确认后逐次写入。
+// Pi 工具权限扩展：按来源限制工具，在确认模式为内置文件工具保留写前 Diff。
 import { constants } from "node:fs";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -7,9 +7,18 @@ import {
   createWriteToolDefinition,
   type ExtensionAPI,
   type ExtensionToolContext,
+  type SourceInfo,
 } from "@earendil-works/pi-coding-agent";
-import type { AgentWritePreview } from "../../session/agentPort";
-import { writeApprovalStatusKey, writeApprovalTitle } from "./writeApprovalProtocol";
+import type { AgentToolApproval, AgentWritePreview } from "../../session/agentPort";
+import {
+  isPermissionMode,
+  permissionModeEnv,
+  toolApprovalTitle,
+  toolPermissionsStatusKey,
+} from "./toolPermissionsProtocol";
+import { writeApprovalTitle } from "./writeApprovalProtocol";
+
+const readTools = new Set(["read", "grep", "find", "ls"]);
 
 /** 原文在确认期间改变，需要让 Pi 重新计算写入内容。 */
 class PreviewChanged extends Error {}
@@ -55,10 +64,53 @@ async function approveAndWrite(
   await writeFile(change.path, change.after, "utf8");
 }
 
-/** 每个 RPC 会话保留当前启用的工具，只为 Pi 的内置文件工具接入审批。 */
+/** 每条 RPC 连接固定权限模式，文件工具在实际写入处确认。 */
 export default function (pi: ExtensionAPI) {
+  const mode = process.env[permissionModeEnv] ?? "confirm";
+  if (!isPermissionMode(mode)) throw new Error(`无效的工具权限模式：${mode}。`);
+  const fileToolSources = new Map<string, SourceInfo>();
+
+  pi.on("tool_call", async (event, ctx) => {
+    if (ctx.mode !== "rpc") return;
+    const source = pi.getAllTools().find(({ name }) => name === event.toolName)?.sourceInfo;
+    if (ctx.signal?.aborted) return { block: true, reason: `已取消执行工具 ${event.toolName}。` };
+    if (mode === "auto") return;
+    if (source?.source === "builtin" && readTools.has(event.toolName)) return;
+    if (mode === "read_only") {
+      return {
+        block: true,
+        reason: `只读工具模式阻止 ${event.toolName}，仅允许 Pi 内置 read、grep、find、ls。`,
+      };
+    }
+
+    const ownSource = fileToolSources.get(event.toolName);
+    if (
+      ownSource &&
+      source?.path === ownSource.path &&
+      source.source === ownSource.source &&
+      source.scope === ownSource.scope &&
+      source.origin === ownSource.origin
+    ) {
+      return;
+    }
+    const approval: AgentToolApproval = {
+      callId: event.toolCallId,
+      tool: event.toolName,
+      input: JSON.stringify(event.input, null, 2),
+    };
+    const approved = await ctx.ui.confirm(toolApprovalTitle, JSON.stringify(approval), {
+      signal: ctx.signal,
+    });
+    if (ctx.signal?.aborted) return { block: true, reason: `已取消执行工具 ${event.toolName}。` };
+    if (!approved) return { block: true, reason: `用户拒绝执行工具 ${event.toolName}。` };
+  });
+
   pi.on("session_start", (_event, ctx) => {
     if (ctx.mode !== "rpc") return;
+    if (mode !== "confirm") {
+      ctx.ui.setStatus(toolPermissionsStatusKey, mode);
+      return;
+    }
     const builtins = pi.getAllTools().filter((tool) => tool.sourceInfo.source === "builtin");
     if (builtins.some(({ name }) => name === "edit")) {
       pi.registerTool({
@@ -109,6 +161,13 @@ export default function (pi: ExtensionAPI) {
         },
       });
     }
-    ctx.ui.setStatus(writeApprovalStatusKey, "ready");
+    // 注册后来源属于本扩展；保存来源才能识别后续的第三方同名覆盖。
+    const tools = pi.getAllTools();
+    for (const { name } of builtins) {
+      if (name === "edit" || name === "write") {
+        fileToolSources.set(name, { ...tools.find((tool) => tool.name === name)!.sourceInfo });
+      }
+    }
+    ctx.ui.setStatus(toolPermissionsStatusKey, mode);
   });
 }

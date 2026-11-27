@@ -403,14 +403,30 @@ button.quiet.reference-label {
 #settings-loading {
   color: var(--vscode-descriptionForeground);
 }
+.permission-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+}
+#permission-applied {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.85em;
+}
+#permission-mode,
 #settings-model-select,
 #settings-thinking-select {
-  width: 100%;
+  min-width: 0;
   padding: 4px 6px;
   border: 1px solid var(--vscode-dropdown-border, transparent);
   border-radius: 4px;
   background: var(--vscode-dropdown-background);
   color: var(--vscode-dropdown-foreground);
+}
+#settings-model-select,
+#settings-thinking-select {
+  width: 100%;
 }
 @media (max-width: 320px) {
   .toolbar,

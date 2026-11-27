@@ -12,8 +12,9 @@
 | 008 | image-attachments | done | 选择一张本地图片，作为附件随问题发给 Pi。 |
 | 009 | clipboard-screenshots | done | 在侧栏输入框粘贴截图，作为图片附件随问题发送。 |
 | 010 | queue-and-steering | done | 运行中插话与追加排队，显示 Pi 的队列并在停止时取回未投递内容。 |
+| 011 | tool-permissions | done | 只读、改动前确认与自动执行，空闲切换后接续同一会话。 |
 
-**下一个可用编号：011**
+**下一个可用编号：012**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

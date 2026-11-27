@@ -33,9 +33,9 @@ test("LAUNCH-01 RPC 默认接续最近会话，原生终端保持原启动参数
       "rpc",
       "--continue",
       "--extension",
-      join(root, "out", "writeApproval.js"),
+      join(root, "out", "toolPermissions.js"),
     ]);
-    expect(launch("rpc").requiresWriteApproval).toBe(true);
+    expect(launch("rpc")).toHaveProperty("permissionMode", "confirm");
     expect(launch("tui").args).toEqual([cli, "--no-session"]);
     expect(launch("rpc").cwd).toBe(root);
   });
@@ -58,9 +58,27 @@ test("LAUNCH-02 RPC 按文件、ID 和缺失文件生成会话目标", async () 
       expect(launch("rpc", target).args).toEqual([
         ...args,
         "--extension",
-        join(root, "out", "writeApproval.js"),
+        join(root, "out", "toolPermissions.js"),
       ]);
       expect(launch("rpc", target).args).not.toContain("--no-session");
     }
+  });
+});
+
+test("LAUNCH-03 权限模式传给子进程，不修改宿主环境", async () => {
+  await withLauncher(async (launch) => {
+    const before = process.env.PI_VSCODE_PERMISSION_MODE;
+    const configured = launch as unknown as (
+      mode: "rpc",
+      target: SessionTarget,
+      permission: string,
+    ) => ReturnType<typeof launch> & { permissionMode: string };
+    for (const mode of ["read_only", "confirm", "auto"]) {
+      const result = configured("rpc", { kind: "id", id: "empty-session" }, mode);
+      expect(result.permissionMode).toBe(mode);
+      expect(result.env.PI_VSCODE_PERMISSION_MODE).toBe(mode);
+      expect(result.args).toContain("empty-session");
+    }
+    expect(process.env.PI_VSCODE_PERMISSION_MODE).toBe(before);
   });
 });

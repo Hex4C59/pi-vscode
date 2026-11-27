@@ -76,6 +76,7 @@ export interface SidebarState {
 
 const offlineStatus: SidebarStatus = {
   phase: "offline",
+  permissions: { selected: "confirm" },
   actions: {
     canPrompt: false,
     canStop: false,
