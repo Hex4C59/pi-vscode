@@ -533,6 +533,11 @@ scenario(
         ),
       );
     });
+    await step("批准扩展工具执行", async () => {
+      await until("扩展工具等待确认", () => ui.view(`!!d.querySelector('#tool-allow')`));
+      expect(await ui.view(`d.querySelector('#dialog-fields')?.textContent`)).toContain(toolName);
+      await ui.click("#tool-allow");
+    });
     await step("核对工具卡片、钩子通知和固定回复", async () => {
       await until("工具调用完成", () =>
         ui.view<boolean>(

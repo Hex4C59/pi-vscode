@@ -64,6 +64,7 @@ async function stop(child: ChildProcess, finished: Promise<unknown>) {
 }
 
 type DesktopOptions = {
+  fixtureExtension?: string;
   workspace?: string;
   additionalFolders?: string[];
   env?: NodeJS.ProcessEnv;
@@ -207,6 +208,8 @@ export async function createDesktop(options: DesktopOptions = {}) {
       // 无头窗口需要留出足够宽的编辑区，才能在打开侧栏后选择文本。
       if (platform === "headless") args.push("--ozone-override-screen-size=1280,800");
       if (!vsix) args.push(`--extensionDevelopmentPath=${process.cwd()}`);
+      if (options.fixtureExtension)
+        args.push(`--extensionDevelopmentPath=${options.fixtureExtension}`);
       const target = additionalFolders.length ? workspaceFile : workspace;
       editor = launch(executable, [...args, target], env);
       const launched = editor;

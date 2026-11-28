@@ -13,6 +13,7 @@ import type {
   AgentImage,
   AgentModel,
   AgentPort,
+  AgentQueue,
   AgentStartupFailure,
   AgentState,
   AgentToolCall,
@@ -21,11 +22,13 @@ import type {
 } from "../../session/agentPort";
 import type { PiLaunch } from "./piLauncher";
 import { PiRpc, type PiEvent } from "./piRpc";
+import { parseWritePreview, writeApprovalTitle } from "./writeApprovalProtocol";
 import {
-  parseWritePreview,
-  writeApprovalStatusKey,
-  writeApprovalTitle,
-} from "./writeApprovalProtocol";
+  isPermissionMode,
+  parseToolApproval,
+  toolApprovalTitle,
+  toolPermissionsStatusKey,
+} from "./toolPermissionsProtocol";
 
 function modelInfo({ id, provider }: AgentModel): AgentModel {
   return { id, provider };
@@ -104,6 +107,10 @@ function uiRequest(request: RpcExtensionUIRequest): AgentUiRequest | undefined {
     case "select":
       return { id, method, title: request.title, options: request.options };
     case "confirm": {
+      if (request.title === toolApprovalTitle) {
+        const approval = parseToolApproval(request.message);
+        return approval && { id, method: "tool_approval", approval };
+      }
       if (request.title !== writeApprovalTitle)
         return { id, method, title: request.title, message: request.message };
       const preview = parseWritePreview(request.message);
@@ -126,6 +133,11 @@ function agentEvent(event: PiEvent): AgentEvent | undefined {
       return { type: event.type };
     case "agent_settled":
       return { type: event.type, aborted: event.aborted };
+    case "queue_update":
+      return {
+        type: event.type,
+        queue: { steering: [...event.steering], followUp: [...event.followUp] },
+      };
     case "message_update":
       if (event.assistantMessageEvent.type === "text_delta")
         return { type: "assistant_delta", text: event.assistantMessageEvent.delta };
@@ -189,7 +201,7 @@ export function createPiAgent(launch: PiLaunch): AgentPort {
 class PiConnection implements AgentConnection {
   private readonly rpc: PiRpc;
   private startupUiMethods: Set<string> | undefined = new Set();
-  private writeApprovalReady = false;
+  private permissionMode?: AgentState["permissionMode"];
 
   constructor(
     private readonly launch: PiLaunch,
@@ -199,8 +211,8 @@ class PiConnection implements AgentConnection {
       launch,
       (event) => {
         if (event.type === "extension_ui_request") {
-          if (event.method === "setStatus" && event.statusKey === writeApprovalStatusKey) {
-            this.writeApprovalReady = event.statusText === "ready";
+          if (event.method === "setStatus" && event.statusKey === toolPermissionsStatusKey) {
+            this.permissionMode = isPermissionMode(event.statusText) ? event.statusText : undefined;
             return;
           }
           this.startupUiMethods?.add(event.method);
@@ -210,7 +222,7 @@ class PiConnection implements AgentConnection {
         else if (
           event.type === "extension_ui_request" &&
           event.method === "confirm" &&
-          event.title === writeApprovalTitle
+          (event.title === writeApprovalTitle || event.title === toolApprovalTitle)
         ) {
           // 预览无法显示时取消这次确认，避免 Pi 一直等待。
           this.answerDialog(event.id, null);
@@ -227,9 +239,10 @@ class PiConnection implements AgentConnection {
   async getState(): Promise<AgentState> {
     try {
       const { data } = await this.rpc.request({ type: "get_state" }, 30_000);
-      if (this.launch.requiresWriteApproval && !this.writeApprovalReady)
-        throw new Error("Pi 写入审批扩展未就绪，请检查扩展安装或构建结果。");
+      if (this.launch.permissionMode && this.permissionMode !== this.launch.permissionMode)
+        throw new Error("Pi 工具权限扩展未就绪或模式不匹配，请检查扩展安装或构建结果。");
       return {
+        ...(this.permissionMode ? { permissionMode: this.permissionMode } : {}),
         ...(data.model
           ? { model: modelInfo(data.model), supportsImages: data.model.input.includes("image") }
           : {}),
@@ -277,6 +290,24 @@ class PiConnection implements AgentConnection {
   async submitPrompt(text: string, images?: AgentImage[]): Promise<PromptDisposition> {
     const { data } = await this.rpc.request({ type: "prompt", message: text, images });
     return data.disposition;
+  }
+
+  /** 把插话交给 Pi 排队，工具执行完后投递。 */
+  async steer(text: string, images?: AgentImage[]): Promise<PromptDisposition> {
+    const { data } = await this.rpc.request({ type: "steer", message: text, images });
+    return data.disposition;
+  }
+
+  /** 把追加消息交给 Pi，本轮没有更多工具和插话再投递。 */
+  async followUp(text: string, images?: AgentImage[]): Promise<PromptDisposition> {
+    const { data } = await this.rpc.request({ type: "follow_up", message: text, images });
+    return data.disposition;
+  }
+
+  /** 清空待投递队列，返回 Pi 取出的文本。 */
+  async clearQueue(): Promise<AgentQueue> {
+    const { data } = await this.rpc.request({ type: "clear_queue" });
+    return { steering: data.steering, followUp: data.followUp };
   }
 
   /** 等待 Pi 确认已处理本轮中止请求。 */

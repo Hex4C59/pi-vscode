@@ -258,6 +258,31 @@ textarea {
   margin: 0;
   padding: 0;
 }
+.queue {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  max-height: 6em;
+  overflow: auto;
+}
+.queue li {
+  display: flex;
+  gap: 6px;
+  padding-inline-start: 6px;
+  border-inline-start: 2px solid var(--vscode-focusBorder);
+}
+.queue-kind {
+  flex-shrink: 0;
+  font-size: 0.85em;
+  opacity: 0.8;
+}
+.queue-mode {
+  display: flex;
+  gap: 2px;
+}
+.queue-mode button[aria-pressed="true"] {
+  outline: 1px solid var(--vscode-focusBorder);
+}
 .candidates {
   max-height: min(11em, 26vh);
   overflow: auto;
@@ -310,6 +335,21 @@ button.quiet.reference-label {
   padding: 0;
   color: var(--vscode-textLink-foreground);
   text-decoration: underline;
+}
+.diagnostic-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.diagnostic-preview summary {
+  cursor: pointer;
+}
+.diagnostic-message {
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
+.references:has(.diagnostic-preview[open]) {
+  max-height: 32vh;
+  overflow: auto;
 }
 .references .remove-reference {
   flex-shrink: 0;
@@ -378,14 +418,30 @@ button.quiet.reference-label {
 #settings-loading {
   color: var(--vscode-descriptionForeground);
 }
+.permission-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+}
+#permission-applied {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.85em;
+}
+#permission-mode,
 #settings-model-select,
 #settings-thinking-select {
-  width: 100%;
+  min-width: 0;
   padding: 4px 6px;
   border: 1px solid var(--vscode-dropdown-border, transparent);
   border-radius: 4px;
   background: var(--vscode-dropdown-background);
   color: var(--vscode-dropdown-foreground);
+}
+#settings-model-select,
+#settings-thinking-select {
+  width: 100%;
 }
 @media (max-width: 320px) {
   .toolbar,

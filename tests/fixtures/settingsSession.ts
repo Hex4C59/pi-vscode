@@ -138,6 +138,9 @@ export function createSettingsFixture(onPrompt?: (text: string) => void) {
           onPrompt?.(text);
           return new Promise((resolve) => pendingPrompts.push({ resolve }));
         },
+        steer: () => Promise.resolve("queued" as const),
+        followUp: () => Promise.resolve("queued" as const),
+        clearQueue: () => Promise.resolve({ steering: [], followUp: [] }),
         stop() {
           calls.push("abort");
           return Promise.resolve();

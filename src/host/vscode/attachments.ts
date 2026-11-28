@@ -7,11 +7,13 @@ import {
   maxImageBytes,
   maxReferences,
   referenceLabel,
+  type SidebarDiagnosticReference,
   type SidebarFileReference,
   type SidebarImageReference,
   type SidebarSelectionReference,
 } from "../../contracts/sidebar";
 import type { AgentImage, PreparedPrompt } from "../../session/agentPort";
+import type { DiagnosticSnapshot } from "./diagnostics";
 import { fencedText } from "./fencedText";
 import type { SelectionLocation, SelectionSnapshot } from "./selection";
 
@@ -32,12 +34,15 @@ type StoredImage = (SidebarImageReference & { file: string }) | PastedImage;
 type StoredReference =
   | { kind: "file"; file: string; path: string }
   | (SidebarSelectionReference & SelectionSnapshot)
+  | SidebarDiagnosticReference
   | StoredImage;
 
 export interface Attachments {
   scopeId: string;
   search(query: string, signal: AbortSignal): Promise<SidebarFileReference[]>;
   addSelection(snapshot: SelectionSnapshot): Promise<SidebarSelectionReference>;
+  diagnosticPath(file: string): Promise<string>;
+  addDiagnostic(snapshot: DiagnosticSnapshot): Promise<SidebarDiagnosticReference>;
   addImage(file: string): Promise<SidebarImageReference>;
   addPastedImage(bytes: ArrayBuffer, retainedImageId?: string): SidebarImageReference;
   locateSelection(id: string): Promise<SelectionLocation>;
@@ -151,6 +156,12 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
       throw readError(path, error as NodeJS.ErrnoException);
     }
   };
+  const diagnosticPath = async (file: string) => {
+    const path = childPath(root, file)?.split(sep).join("/");
+    if (!path || !owns(file)) throw new Error("请在 Pi 使用的工作区文件夹中选择诊断。");
+    await checkSelectionPath(file, path);
+    return path;
+  };
   const issueFile = (file: string, path: string) => {
     const previous = byPath.get(file);
     if (previous) return previous;
@@ -201,6 +212,24 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
         endLine: end.line > start.line && end.character === 0 ? end.line : end.line + 1,
       };
       byId.set(reference.id, { ...reference, ...snapshot });
+      return reference;
+    },
+    diagnosticPath,
+    /** 每次添加独立记录编辑器快照，包括同一位置的不同等级。 */
+    async addDiagnostic({ file, ...snapshot }) {
+      const path = await diagnosticPath(file);
+      if (
+        Buffer.byteLength(snapshot.message) + Buffer.byteLength(snapshot.codeText) >
+        referenceSizeLimit
+      )
+        throw new Error(`${path}：诊断消息与代码合计超过 32 KiB。`);
+      const reference: SidebarDiagnosticReference = {
+        kind: "diagnostic",
+        id: randomUUID(),
+        path,
+        ...snapshot,
+      };
+      byId.set(reference.id, reference);
       return reference;
     },
     /** 记录用户选择的文件，只把名称和标识交给页面。 */
@@ -261,6 +290,14 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
           references
             .filter((reference) => reference.kind !== "image")
             .map(async (reference) => {
+              if (reference.kind === "diagnostic") {
+                const { path, startLine, endLine, severity, message, codeText } = reference;
+                const lines = startLine === endLine ? startLine : `${startLine}-${endLine}`;
+                return {
+                  label: `${path}:${lines} · ${severity}`,
+                  text: `${message}\n\n${codeText}`,
+                };
+              }
               if (reference.kind === "selection") {
                 return { label: referenceLabel(reference), text: reference.text };
               }

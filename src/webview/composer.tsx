@@ -30,6 +30,9 @@ type ComposerProps = {
   draft: string;
   canSend: boolean;
   canStop: boolean;
+  canEnqueue: boolean;
+  queueMode: "steer" | "follow_up";
+  queue?: { steering: string[]; followUp: string[] };
   isPastingImage: boolean;
   references: SidebarReference[];
   fileSearch?: FileSearch;
@@ -45,6 +48,7 @@ type ComposerProps = {
   onChooseCommand(requestId: string, name: string): void;
   onOpenReference(id: string): void;
   onRemoveReference(id: string): void;
+  onQueueMode(mode: "steer" | "follow_up"): void;
   onSubmit(): void;
   onStop(): void;
 };
@@ -63,6 +67,9 @@ export function Composer({
   draft,
   canSend,
   canStop,
+  canEnqueue,
+  queueMode,
+  queue,
   isPastingImage,
   references,
   fileSearch,
@@ -78,6 +85,7 @@ export function Composer({
   onChooseCommand,
   onOpenReference,
   onRemoveReference,
+  onQueueMode,
   onSubmit,
   onStop,
 }: ComposerProps) {
@@ -165,6 +173,22 @@ export function Composer({
         if (sendEnabled) onSubmit();
       }}
     >
+      {queue && (queue.steering.length || queue.followUp.length) ? (
+        <ul id="queue" className="queue" aria-label="等待投递的消息">
+          {queue.steering.map((text, index) => (
+            <li key={`steering-${index}`} data-kind="steering">
+              <span className="queue-kind">插话</span>
+              {text}
+            </li>
+          ))}
+          {queue.followUp.map((text, index) => (
+            <li key={`follow-up-${index}`} data-kind="follow_up">
+              <span className="queue-kind">追加</span>
+              {text}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {references.length ? (
         <ul id="references" className="references" aria-label="引用">
           {references.map((reference) => {
@@ -185,6 +209,14 @@ export function Composer({
                   >
                     {label}
                   </button>
+                ) : kind === "diagnostic" ? (
+                  <details className="diagnostic-preview">
+                    <summary title={label}>{label}</summary>
+                    <div className="diagnostic-message">{reference.message}</div>
+                    <pre>
+                      <code>{reference.codeText}</code>
+                    </pre>
+                  </details>
                 ) : (
                   <span className="reference-label" title={label}>
                     {label}
@@ -325,6 +357,26 @@ export function Composer({
         </div>
       ) : null}
       <div className="actions">
+        {canEnqueue ? (
+          <div id="queue-mode" className="queue-mode" role="group" aria-label="运行中提交方式">
+            <button
+              id="mode-steer"
+              type="button"
+              aria-pressed={queueMode === "steer"}
+              onClick={() => onQueueMode("steer")}
+            >
+              插话
+            </button>
+            <button
+              id="mode-follow-up"
+              type="button"
+              aria-pressed={queueMode === "follow_up"}
+              onClick={() => onQueueMode("follow_up")}
+            >
+              追加
+            </button>
+          </div>
+        ) : null}
         <button id="stop" type="button" hidden={!canStop} onClick={onStop}>
           停止
         </button>
@@ -334,7 +386,7 @@ export function Composer({
           title="Enter 发送 · Shift+Enter 换行"
           disabled={!sendEnabled}
         >
-          发送
+          {canEnqueue ? (queueMode === "steer" ? "插话" : "追加") : "发送"}
         </button>
       </div>
     </form>

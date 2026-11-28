@@ -1,4 +1,6 @@
 // 工作台操作：集中定位 VS Code 界面，用键盘和鼠标完成用户动作。
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { until, type Cdp } from "./cdp";
 
 const secondary = ".part.auxiliarybar";
@@ -6,6 +8,12 @@ const quickInput = ".quick-input-widget";
 const terminalRows = ".xterm-screen .xterm-rows";
 const notificationToast = ".notification-toast";
 const modifier = process.platform === "darwin" ? 4 : 2;
+// Webview 的 target URL 用扩展 ID 定位；跟 package.json 的 publisher 保持同一来源。
+const manifest = JSON.parse(readFileSync(resolve("package.json"), "utf8")) as {
+  publisher: string;
+  name: string;
+};
+const extensionId = `${manifest.publisher}.${manifest.name}`;
 
 /** Quick Pick 一行里的三个展示字段，来源 detail 在第二行。 */
 export type QuickPickItem = {
@@ -134,7 +142,7 @@ export function workbench(cdp: Cdp, page: string) {
     pane = await cdp.attach(
       "Pi Webview",
       (target) =>
-        target.url.includes("vscode-webview") && target.url.includes("extensionId=local.pi-vscode"),
+        target.url.includes("vscode-webview") && target.url.includes(`extensionId=${extensionId}`),
     );
   }
 
@@ -445,8 +453,27 @@ export function workbench(cdp: Cdp, page: string) {
       position: document.querySelector('.part.statusbar')?.innerText ?? ''
     })`);
 
+  async function focusEditorLine(name: string, line: number) {
+    const location = await until("编辑器显示目标行", () =>
+      main<{ x: number; y: number } | undefined>(`(() => {
+        if (document.querySelector('.part.editor .tab.active .label-name')?.textContent.trim() !== ${JSON.stringify(name)}) return;
+        const el = document.querySelectorAll('.part.editor .view-lines .view-line')[${line - 1}];
+        if (!el?.checkVisibility()) return;
+        const box = el.getBoundingClientRect();
+        return { x: box.x + 1, y: box.y + box.height / 2 };
+      })()`),
+    );
+    await mouse(location.x, location.y);
+    await until("光标在目标行首", async () =>
+      (await editorSelection()).position.includes(`Ln ${line}, Col 1`),
+    );
+  }
+
   return {
     view,
+    focusEditorLine,
+    /** 读取 Monaco 错误标记，等语言服务完成检查后再操作侧栏。 */
+    hasEditorError: () => main<boolean>(`!!document.querySelector('.part.editor .squiggly-error')`),
     /** 读取可见 Diff 编辑器的两侧文本，核对预览来自当前审批。 */
     readDiff: () =>
       main<{ before: string; after: string } | undefined>(`(() => {
@@ -528,19 +555,7 @@ export function workbench(cdp: Cdp, page: string) {
         })()`),
       );
       await mouse(row.x, row.y);
-      const location = await until("编辑器显示目标行", () =>
-        main<{ x: number; y: number } | undefined>(`(() => {
-          if (document.querySelector('.part.editor .tab.active .label-name')?.textContent.trim() !== ${JSON.stringify(name)}) return;
-          const el = document.querySelectorAll('.part.editor .view-lines .view-line')[${line - 1}];
-          if (!el?.checkVisibility()) return;
-          const box = el.getBoundingClientRect();
-          return { x: box.x + 1, y: box.y + box.height / 2 };
-        })()`),
-      );
-      await mouse(location.x, location.y);
-      await until("光标在目标行首", async () =>
-        (await editorSelection()).position.includes(`Ln ${line}, Col 1`),
-      );
+      await focusEditorLine(name, line);
     },
     /** 读取工作台报告的文件名、光标和选中字符数。 */
     editorSelection,

@@ -1,5 +1,8 @@
 // 会话连接契约：用普通数据描述操作和事件，由宿主接入 Pi。
 
+/** 每条受管连接固定使用一种工具权限。 */
+export type ToolPermissionMode = "read_only" | "confirm" | "auto";
+
 /** 提供方和模型 ID 共同标识一个模型。 */
 export interface AgentModel {
   provider: string;
@@ -8,6 +11,8 @@ export interface AgentModel {
 
 /** 会话握手和状态更新时可用的模型信息。 */
 export interface AgentState {
+  /** 权限扩展报告的实际模式。 */
+  permissionMode?: ToolPermissionMode;
   model?: AgentModel;
   /** 当前模型是否接受图片输入，由 Pi 确认。 */
   supportsImages?: boolean;
@@ -74,6 +79,12 @@ export interface PreparedPrompt {
 /** 提问的接受结果，轮次是否结束由事件单独报告。 */
 export type PromptDisposition = "handled" | "started" | "queued";
 
+/** Pi 待投递的插话与追加文本，顺序与提交一致。 */
+export interface AgentQueue {
+  steering: string[];
+  followUp: string[];
+}
+
 /** 某次文件审批显示的原文和拟写内容；新文件没有原文。 */
 export interface AgentWritePreview {
   callId: string;
@@ -84,9 +95,17 @@ export interface AgentWritePreview {
   refreshed: boolean;
 }
 
+/** 通用工具确认保留调用身份，工具结束后即可清除过期请求。 */
+export interface AgentToolApproval {
+  callId: string;
+  tool: string;
+  input: string;
+}
+
 /** 会话消费的扩展界面请求，只有对话框需要应答。 */
 export type AgentUiRequest = { id: string } & (
   | { method: "write_approval"; preview: AgentWritePreview }
+  | { method: "tool_approval"; approval: AgentToolApproval }
   | { method: "select"; title: string; options: string[] }
   | { method: "confirm"; title: string; message: string }
   | { method: "input"; title: string; placeholder?: string }
@@ -106,6 +125,7 @@ export interface AgentStartupFailure {
 export type AgentEvent =
   | { type: "state"; state: AgentState }
   | { type: "agent_start" }
+  | { type: "queue_update"; queue: AgentQueue }
   | { type: "agent_settled"; aborted: boolean }
   | { type: "assistant_delta"; text: string }
   | { type: "assistant_end"; text: string; error?: string }
@@ -136,6 +156,15 @@ export interface AgentConnection {
 
   /** 提交提问并等待运行时报告接受结果。 */
   submitPrompt(text: string, images?: AgentImage[]): Promise<PromptDisposition>;
+
+  /** 在当前轮次里插话，工具执行完后、下一次模型调用前投递。 */
+  steer(text: string, images?: AgentImage[]): Promise<PromptDisposition>;
+
+  /** 追加到本轮之后，等没有工具和插话时投递。 */
+  followUp(text: string, images?: AgentImage[]): Promise<PromptDisposition>;
+
+  /** 清空尚未投递的队列，返回其中的文本。 */
+  clearQueue(): Promise<AgentQueue>;
 
   /** 请求停止当前轮次并等待确认。 */
   stop(): Promise<void>;

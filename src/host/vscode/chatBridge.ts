@@ -8,9 +8,10 @@ import {
   type WebviewToHost,
 } from "../../contracts/sidebar";
 import type { AgentCommand, AgentWritePreview } from "../../session/agentPort";
-import type { ChatSession } from "../../session/chatSession";
+import type { ChatSession, PromptMode } from "../../session/chatSession";
 import type { SessionSummary } from "../../session/sessionHistory";
 import type { Attachments } from "./attachments";
+import type { DiagnosticSnapshot } from "./diagnostics";
 import type { SelectionLocation, SelectionSnapshot } from "./selection";
 
 // 命令列表里只写来源，不把 Pi 的 scope 原词直接漏到界面上。
@@ -25,7 +26,7 @@ export interface ChatBridgeDependencies {
   snapshot(): SidebarSnapshot;
   subscribe(listener: (update: HostToWebview) => void): () => void;
   connect(): Promise<void>;
-  submitPrompt(text: string): Promise<boolean>;
+  submitPrompt(text: string, mode?: PromptMode): Promise<boolean>;
   readSettings(): Promise<SidebarSettingsCandidates>;
   setModel(model: SidebarModel): Promise<SidebarSettingsCandidates>;
   setThinkingLevel(level: string): Promise<SidebarSettingsCandidates>;
@@ -93,7 +94,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
             void dependencies.connect();
             return;
           case "prompt":
-            void dependencies.submitPrompt(message.text).then(
+            void dependencies.submitPrompt(message.text, promptMode(message.mode)).then(
               (accepted) => send({ type: "prompt_result", requestId: message.requestId, accepted }),
               () => send({ type: "prompt_result", requestId: message.requestId, accepted: false }),
             );
@@ -120,12 +121,14 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
             void dependencies.pickCommand();
             return;
           // 候选和工作台入口由宿主绑定处理。
+          case "set_permission_mode":
           case "search_files":
           case "search_commands":
           case "stop":
           case "new_session":
           case "pick_session":
           case "rename_session":
+          case "attach_diagnostic":
           case "attach_selection":
           case "attach_image":
           case "paste_image":
@@ -170,6 +173,8 @@ export interface ChatHostDependencies extends ChatHostWorkbench {
   attachments: Attachments | undefined;
   /** 由工作台交付用户明确选择的本地图片。 */
   pickImage(): Promise<string | undefined>;
+  /** 选择光标所在行的一条诊断。 */
+  pickDiagnostic(): Promise<DiagnosticSnapshot | undefined>;
   /** 读取当前编辑器的主选区。 */
   readSelection(): SelectionSnapshot | undefined;
   /** 让编辑器聚焦记录的选区位置。 */
@@ -188,6 +193,11 @@ function isRequestId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
+/** 只把侧栏的两种运行中提交方式当作插话或追加，其他值按普通提问处理。 */
+function promptMode(value: unknown): PromptMode | undefined {
+  return value === "steer" || value === "follow_up" ? value : undefined;
+}
+
 /** 组装宿主：页面动作先校验字段，再交给会话或工作台。 */
 export function createChatHost(dependencies: ChatHostDependencies) {
   const { session, attachments } = dependencies;
@@ -198,6 +208,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
       let alive = true;
       let ready = false;
       let search: AbortController | undefined;
+      let pendingDiagnostic: string | undefined;
       let unsubscribe: (() => void) | undefined;
       const send = (message: HostToWebview) => {
         if (alive) post(message);
@@ -240,6 +251,35 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         }, showError);
       };
 
+      const attachDiagnostic = async (
+        message: Extract<WebviewToHost, { type: "attach_diagnostic" }>,
+      ) => {
+        const { requestId } = message;
+        if (!isRequestId(requestId) || message.scopeId !== scopeId) return;
+        const reply = { type: "diagnostic_settled", requestId, scopeId } as const;
+        if (pendingDiagnostic) {
+          if (pendingDiagnostic !== requestId)
+            send({ ...reply, error: "请等待当前诊断选择完成。" });
+          return;
+        }
+        pendingDiagnostic = requestId;
+        try {
+          if (!attachments) throw new Error("请先打开 Pi 使用的工作区文件夹。");
+          const snapshot = await dependencies.pickDiagnostic();
+          if (!alive) return;
+          if (!snapshot) {
+            send(reply);
+            return;
+          }
+          const reference = await attachments.addDiagnostic(snapshot);
+          send({ type: "diagnostic_added", requestId, scopeId, reference });
+        } catch (error) {
+          send({ ...reply, error: error instanceof Error ? error.message : String(error) });
+        } finally {
+          pendingDiagnostic = undefined;
+        }
+      };
+
       const attachImage = async () => {
         if (!attachments) return;
         const file = await dependencies.pickImage();
@@ -278,8 +318,18 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         requestId,
         text,
         referenceIds,
+        mode,
       }: Extract<WebviewToHost, { type: "prompt" }>) => {
         if (!isRequestId(requestId) || typeof text !== "string") return;
+        if (pendingDiagnostic) {
+          send({
+            type: "prompt_result",
+            requestId,
+            accepted: false,
+            error: "请等待当前诊断选择完成。",
+          });
+          return;
+        }
         if (!Array.isArray(referenceIds) || !referenceIds.every(isRequestId)) {
           send({ type: "prompt_result", requestId, accepted: false, error: "引用无效。" });
           return;
@@ -301,7 +351,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
               return alive ? prepared : undefined;
             }
           : undefined;
-        void session.submitPrompt(text, prepare).then(
+        void session.submitPrompt(text, prepare, promptMode(mode)).then(
           (accepted) => send({ type: "prompt_result", requestId, accepted }),
           (error: Error) =>
             send({ type: "prompt_result", requestId, accepted: false, error: error.message }),
@@ -404,6 +454,15 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             if (!isRequestId(message.requestId) || !isModel(message.model)) return;
             settings(message.requestId, () => session.setModel(message.model));
             return;
+          case "set_permission_mode":
+            if (
+              message.mode !== "read_only" &&
+              message.mode !== "confirm" &&
+              message.mode !== "auto"
+            )
+              return;
+            void session.setPermissionMode(message.mode).catch(showError);
+            return;
           case "set_thinking_level":
             if (!isRequestId(message.requestId) || typeof message.level !== "string") return;
             settings(message.requestId, () => session.setThinkingLevel(message.level));
@@ -423,6 +482,9 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             }
             return;
           }
+          case "attach_diagnostic":
+            void attachDiagnostic(message);
+            return;
           case "attach_selection":
             attachSelection();
             return;

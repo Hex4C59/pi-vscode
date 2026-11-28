@@ -3,7 +3,11 @@
   "displayName": "Pi",
   "description": "Use Pi as a coding agent in the Secondary Side Bar.",
   "version": "0.0.1",
-  "publisher": "local",
+  "publisher": "hex4c59",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Hex4C59/pi-vscode.git"
+  },
   "engines": {
     "vscode": "^1.106.0"
   },
@@ -41,7 +45,11 @@
     "commands": [
       {
         "command": "pi.start",
-        "title": "Pi: 打开侧栏"
+        "title": "Pi: 打开侧栏",
+        "icon": {
+          "light": "media/pi-light.svg",
+          "dark": "media/pi-dark.svg"
+        }
       }
     ]
   },
@@ -66,7 +74,8 @@
     "react-dom": "19.3.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "8.73.0",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "yaml": "2.9.0"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "^1.6.0"
@@ -79,7 +88,7 @@
     "format:check": "prettier --check .",
     "compile": "npm run check && node scripts/esbuild.mjs",
     "watch": "node scripts/esbuild.mjs --watch",
-    "test": "tsc -p tsconfig.test.json && vitest run --project integration --project property",
+    "test": "tsc -p tsconfig.test.json && node scripts/esbuild.mjs && vitest run --project integration --project property",
     "test:property": "vitest run --project property",
     "test:e2e": "node scripts/run-e2e.mjs"
   }

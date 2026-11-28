@@ -41,9 +41,11 @@ test("SIDEBAR-P01 页面通道先装监听再发 ready，卸载时解绑", () =>
     entries: [],
     status: {
       phase: "idle",
+      permissions: { selected: "confirm", applied: "confirm" },
       actions: {
         canPrompt: true,
         canStop: false,
+        canEnqueue: false,
         canManageSessions: true,
         canChangeSettings: true,
         canOpenPiTerminal: false,

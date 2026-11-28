@@ -10,6 +10,28 @@ export type DialogViewProps = {
 /** 写入审批和 Pi 提示都通过原请求 ID 应答。 */
 export function DialogView({ dialog, onAnswer, onOpenWritePreview }: DialogViewProps) {
   if (!dialog) return null;
+  if (dialog.method === "tool_approval") {
+    return (
+      <section
+        id="interaction"
+        className="interaction"
+        aria-label="工具执行审批"
+        data-approval-id={dialog.id}
+      >
+        <strong id="dialog-title">{dialog.title}</strong>
+        <div id="dialog-fields">
+          <p>{dialog.tool}</p>
+          <pre>{dialog.input}</pre>
+          <button id="tool-allow" type="button" onClick={() => onAnswer(true)}>
+            允许
+          </button>
+          <button id="tool-deny" type="button" onClick={() => onAnswer(false)}>
+            拒绝
+          </button>
+        </div>
+      </section>
+    );
+  }
   if (dialog.method === "write_approval") {
     return (
       <section

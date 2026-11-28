@@ -56,6 +56,7 @@ function createFixture() {
     session,
     attachments: undefined,
     pickImage: async () => undefined,
+    pickDiagnostic: async () => undefined,
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},

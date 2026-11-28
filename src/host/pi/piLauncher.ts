@@ -2,6 +2,7 @@
 import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
 import type { SessionTarget } from "../../session/sessionHistory";
+import type { ToolPermissionMode } from "../../session/agentPort";
 
 /** 一次 Pi 启动所用的程序、参数、目录和环境。 */
 export interface PiLaunch {
@@ -9,7 +10,7 @@ export interface PiLaunch {
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
-  requiresWriteApproval?: boolean;
+  permissionMode?: ToolPermissionMode;
 }
 
 function resolveNode(env: NodeJS.ProcessEnv): string {
@@ -49,7 +50,7 @@ export function resolvePiCli(extensionPath: string): string {
 
 /** RPC 可按会话目标恢复，原生终端继续沿用原来的临时会话参数。 */
 export interface PiLauncher {
-  (mode: "rpc", target?: SessionTarget): PiLaunch;
+  (mode: "rpc", target?: SessionTarget, permissionMode?: ToolPermissionMode): PiLaunch;
   (mode: "tui"): PiLaunch;
 }
 
@@ -66,15 +67,19 @@ export function createPiLauncher(extensionPath: string, cwd: string): PiLauncher
   const env = { ...process.env };
   const nodePath = resolveNode(env);
   const cliPath = resolvePiCli(extensionPath);
-  const writeApproval = resolve(extensionPath, "out", "writeApproval.js");
-  return (mode: "rpc" | "tui", target?: SessionTarget) => ({
+  const toolPermissions = resolve(extensionPath, "out", "toolPermissions.js");
+  return (
+    mode: "rpc" | "tui",
+    target?: SessionTarget,
+    permissionMode: ToolPermissionMode = "confirm",
+  ) => ({
     nodePath,
     args:
       mode === "rpc"
-        ? [cliPath, "--mode", "rpc", ...sessionArgs(target), "--extension", writeApproval]
+        ? [cliPath, "--mode", "rpc", ...sessionArgs(target), "--extension", toolPermissions]
         : [cliPath, "--no-session"],
     cwd,
-    env: { ...env },
-    requiresWriteApproval: mode === "rpc",
+    env: { ...env, ...(mode === "rpc" ? { PI_VSCODE_PERMISSION_MODE: permissionMode } : {}) },
+    ...(mode === "rpc" ? { permissionMode } : {}),
   });
 }

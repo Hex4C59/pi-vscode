@@ -10,8 +10,11 @@ export type SidebarEntry =
       status: "running" | "done" | "error" | "stopped";
     };
 
+export type SidebarPermissionMode = "read_only" | "confirm" | "auto";
+
 export type SidebarDialog = { id: string; title: string } & (
   | { method: "write_approval"; tool: "edit" | "write"; path: string; refreshed: boolean }
+  | { method: "tool_approval"; tool: string; input: string }
   | { method: "select"; options: string[] }
   | { method: "confirm"; message: string }
   | { method: "input"; placeholder?: string }
@@ -40,12 +43,17 @@ export interface SidebarStatus {
   session?: SidebarSession;
   model?: SidebarModel;
   thinkingLevel?: string;
+  permissions: { selected: SidebarPermissionMode; applied?: SidebarPermissionMode };
   message?: string;
   dialog?: SidebarDialog;
+  /** Pi 当前待投递的队列；空队列时省略。 */
+  queue?: { steering: string[]; followUp: string[] };
   startupDiagnostic?: SidebarStartupDiagnostic;
   actions: {
     canPrompt: boolean;
     canStop: boolean;
+    /** 运行中可以插话或追加。 */
+    canEnqueue: boolean;
     canManageSessions: boolean;
     canChangeSettings: boolean;
     canOpenPiTerminal: boolean;
@@ -83,6 +91,25 @@ export interface SidebarSelectionReference {
   endLine: number;
 }
 
+export const diagnosticLabels = {
+  Error: "错误",
+  Warning: "警告",
+  Information: "信息",
+  Hint: "提示",
+} as const;
+export type DiagnosticSeverity = keyof typeof diagnosticLabels;
+
+export interface SidebarDiagnosticReference {
+  kind: "diagnostic";
+  id: string;
+  path: string;
+  startLine: number;
+  endLine: number;
+  severity: DiagnosticSeverity;
+  message: string;
+  codeText: string;
+}
+
 export interface SidebarImageReference {
   kind: "image";
   id: string;
@@ -90,14 +117,21 @@ export interface SidebarImageReference {
 }
 
 export type SidebarReference =
-  SidebarFileReference | SidebarSelectionReference | SidebarImageReference;
+  | SidebarFileReference
+  | SidebarSelectionReference
+  | SidebarDiagnosticReference
+  | SidebarImageReference;
 
 /** 提问与引用列表使用相同的相对路径、行号和文件名标签。 */
 export function referenceLabel(reference: SidebarReference) {
   if (reference.kind === "image") return reference.name;
   if (reference.kind === "file") return reference.path;
   const { path, startLine, endLine } = reference;
-  return startLine === endLine ? `${path}:${startLine}` : `${path}:${startLine}-${endLine}`;
+  const location =
+    startLine === endLine ? `${path}:${startLine}` : `${path}:${startLine}-${endLine}`;
+  return reference.kind === "diagnostic"
+    ? `${location} · ${diagnosticLabels[reference.severity]}`
+    : location;
 }
 
 export interface SidebarCommand {
@@ -111,9 +145,18 @@ export type HostToWebview =
   | { type: "status"; status: SidebarStatus }
   | { type: "entry"; entry: SidebarEntry }
   | { type: "draft"; text: string }
+  /** 把取回的队列文字接在当前草稿后，保留引用。 */
+  | { type: "draft_append"; text: string }
   | { type: "prompt_result"; requestId: string; accepted: boolean; error?: string }
   | { type: "reference_scope"; scopeId: string }
   | { type: "selection_added"; scopeId: string; reference: SidebarSelectionReference }
+  | {
+      type: "diagnostic_added";
+      requestId: string;
+      scopeId: string;
+      reference: SidebarDiagnosticReference;
+    }
+  | { type: "diagnostic_settled"; requestId: string; scopeId: string; error?: string }
   | { type: "image_added"; scopeId: string; reference: SidebarImageReference }
   | ({ type: "paste_image_result"; requestId: string; scopeId: string } & (
       { ok: true; reference: SidebarImageReference } | { ok: false; error: string }
@@ -142,7 +185,13 @@ export type WebviewToHost =
         | "attach_image"
         | "open_pi_terminal";
     }
-  | { type: "prompt"; requestId: string; text: string; referenceIds: string[] }
+  | {
+      type: "prompt";
+      requestId: string;
+      text: string;
+      referenceIds: string[];
+      mode?: "steer" | "follow_up";
+    }
   | {
       type: "paste_image";
       requestId: string;
@@ -150,6 +199,7 @@ export type WebviewToHost =
       bytes: ArrayBuffer;
       retainedImageId?: string;
     }
+  | { type: "attach_diagnostic"; requestId: string; scopeId: string }
   | { type: "search_files"; requestId: string; scopeId: string; query: string }
   | { type: "search_commands"; requestId: string; sessionId: string; query: string }
   | { type: "open_reference"; id: string }
@@ -157,4 +207,5 @@ export type WebviewToHost =
   | { type: "open_write_preview"; id: string }
   | { type: "read_settings"; requestId: string }
   | { type: "set_model"; requestId: string; model: SidebarModel }
+  | { type: "set_permission_mode"; mode: SidebarPermissionMode }
   | { type: "set_thinking_level"; requestId: string; level: string };

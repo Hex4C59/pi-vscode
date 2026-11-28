@@ -8,6 +8,7 @@ import { SettingsView } from "../../src/webview/settingsView";
 
 const idle: SidebarStatus = {
   phase: "idle",
+  permissions: { selected: "confirm", applied: "confirm" },
   workspace: "fixture",
   session: { id: "session-a", name: "会话甲" },
   model: { provider: "fixture", id: "plain" },
@@ -15,6 +16,7 @@ const idle: SidebarStatus = {
   actions: {
     canPrompt: true,
     canStop: false,
+    canEnqueue: false,
     canManageSessions: true,
     canChangeSettings: true,
     canOpenPiTerminal: false,

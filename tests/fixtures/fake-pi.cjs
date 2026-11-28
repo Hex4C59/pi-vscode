@@ -17,6 +17,7 @@ let sessionId = "fixture-session";
 let sessionFile = `${process.cwd()}/fixture-session.jsonl`;
 let sessionName;
 let newSessions = 0;
+const queue = { steering: [], followUp: [] };
 
 // 轮询等待标记文件。用 watch 会在检查与注册之间漏掉已经写入的文件，导致永久挂起。
 async function waitForFile(name) {
@@ -40,6 +41,10 @@ function reply(command, data) {
 
 function emit(type, fields) {
   process.stdout.write(line(event(type, fields)));
+}
+
+function emitQueue() {
+  emit("queue_update", { steering: [...queue.steering], followUp: [...queue.followUp] });
 }
 
 function getState() {
@@ -221,6 +226,22 @@ async function handle(command) {
         }
       }
       break;
+    case "steer":
+    case "follow_up": {
+      const key = command.type === "steer" ? "steering" : "followUp";
+      queue[key].push(command.message);
+      reply(command, { disposition: "queued" });
+      emitQueue();
+      break;
+    }
+    case "clear_queue": {
+      const cleared = { steering: [...queue.steering], followUp: [...queue.followUp] };
+      queue.steering = [];
+      queue.followUp = [];
+      reply(command, cleared);
+      emitQueue();
+      break;
+    }
     case "abort":
       if (!active) throw new Error("abort arrived before prompt acceptance");
       active = false;

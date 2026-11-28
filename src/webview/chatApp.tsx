@@ -5,6 +5,7 @@ import type { CommandQuery } from "./commandQuery";
 import { Composer } from "./composer";
 import { DialogView } from "./dialogView";
 import type { FileReferenceQuery } from "./fileReferenceQuery";
+import { PermissionPicker } from "./permissionPicker";
 import { SessionPicker } from "./sessionPicker";
 import { SettingsView } from "./settingsView";
 import { createSidebarState, sidebarReducer } from "./sidebarState";
@@ -23,6 +24,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
     return createSidebarState(saved?.draft, saved?.referenceScope, saved?.references);
   });
   const [showSettings, setShowSettings] = useState(false);
+  const [queueMode, setQueueMode] = useState<"steer" | "follow_up">("steer");
   const [pendingSetting, setPendingSetting] = useState<string | undefined>();
   const nextId = useRef(0);
   const { draft, referenceScope, references, fileSearch, commandSearch, pendingPastedImage } =
@@ -50,13 +52,17 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   const requestId = () => `request-${++nextId.current}`;
 
   const submit = () => {
+    if (state.pendingDiagnostic) return;
     const id = requestId();
     dispatch({ type: "submit", requestId: id });
+    // 运行中按当前模式插话或追加，其余情况仍是普通提问。
+    const mode = state.status.actions.canEnqueue ? queueMode : undefined;
     send({
       type: "prompt",
       requestId: id,
       text: draft,
       referenceIds: references.map(({ id }) => id),
+      ...(mode ? { mode } : {}),
     });
   };
 
@@ -161,6 +167,20 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           ＋ 选区
         </button>
         <button
+          id="attach-diagnostic"
+          className="quiet"
+          type="button"
+          disabled={!referenceScope || Boolean(state.pendingDiagnostic)}
+          onClick={() => {
+            if (!referenceScope || state.pendingDiagnostic) return;
+            const ticket = { requestId: crypto.randomUUID(), scopeId: referenceScope };
+            dispatch({ type: "diagnostic_start", ...ticket });
+            send({ type: "attach_diagnostic", ...ticket });
+          }}
+        >
+          ＋ 诊断
+        </button>
+        <button
           id="attach-image"
           className="quiet"
           type="button"
@@ -234,10 +254,23 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
               dialog ? send({ type: "dialog", id: dialog.id, value }) : undefined
             }
           />
+          <PermissionPicker
+            status={state.status}
+            onChange={(mode) => send({ type: "set_permission_mode", mode })}
+          />
+          {state.pendingDiagnostic ? <div role="status">正在添加诊断…</div> : null}
           <Composer
             draft={draft}
-            canSend={state.status.actions.canPrompt && !state.pendingPrompt && !pendingPastedImage}
+            canSend={
+              (state.status.actions.canPrompt || state.status.actions.canEnqueue) &&
+              !state.pendingPrompt &&
+              !state.pendingDiagnostic &&
+              !pendingPastedImage
+            }
             canStop={state.status.actions.canStop}
+            canEnqueue={state.status.actions.canEnqueue}
+            queueMode={queueMode}
+            queue={state.status.queue}
             isPastingImage={Boolean(pendingPastedImage)}
             references={references}
             fileSearch={fileSearch}
@@ -255,6 +288,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             }
             onOpenReference={(id) => send({ type: "open_reference", id })}
             onRemoveReference={(id) => dispatch({ type: "remove_reference", id })}
+            onQueueMode={setQueueMode}
             onSubmit={submit}
             onStop={() => send({ type: "stop" })}
           />

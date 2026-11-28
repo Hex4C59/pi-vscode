@@ -5,29 +5,38 @@ import type {
   AgentEvent,
   AgentModel,
   AgentPort,
+  AgentQueue,
   AgentStartupFailure,
   AgentUiRequest,
   AgentWritePreview,
   PreparedPrompt,
   PromptDisposition,
+  ToolPermissionMode,
 } from "./agentPort";
 import type { SessionHistory, SessionSummary, SessionTarget } from "./sessionHistory";
 import { Transcript, type TranscriptEntry } from "./transcript";
 
 type WriteApproval = Extract<AgentUiRequest, { method: "write_approval" }>;
+type ToolApproval = Extract<AgentUiRequest, { method: "tool_approval" }>;
 
 export type SessionDialog = { id: string; title: string } & (
   | ({ method: "write_approval" } & Pick<AgentWritePreview, "tool" | "path" | "refreshed">)
+  | { method: "tool_approval"; tool: string; input: string }
   | { method: "select"; options: string[] }
   | { method: "confirm"; message: string }
   | { method: "input"; placeholder?: string }
   | { method: "editor"; prefill?: string }
 );
 
+/** 普通提问、运行中的插话与追加。 */
+export type PromptMode = "prompt" | "steer" | "follow_up";
+
 /** 页面据此启用操作；会话是唯一决定者。 */
 export interface SessionActions {
   canPrompt: boolean;
   canStop: boolean;
+  /** 运行中可以插话或追加。 */
+  canEnqueue: boolean;
   canManageSessions: boolean;
   canChangeSettings: boolean;
   canOpenPiTerminal: boolean;
@@ -38,9 +47,12 @@ export interface SessionStatus {
   workspace?: string;
   model?: { provider: string; id: string };
   thinkingLevel?: string;
+  permissions: { selected: ToolPermissionMode; applied?: ToolPermissionMode };
   session?: { id: string; name?: string };
   message?: string;
   dialog?: SessionDialog;
+  /** Pi 待投递的队列；空队列时省略。 */
+  queue?: { steering: string[]; followUp: string[] };
   startupDiagnostic?: AgentStartupFailure;
   actions: SessionActions;
 }
@@ -57,7 +69,9 @@ export type SessionUpdate =
   | { type: "snapshot"; entries: TranscriptEntry[]; status: SessionStatus }
   | { type: "status"; status: SessionStatus }
   | { type: "entry"; entry: TranscriptEntry }
-  | { type: "draft"; text: string };
+  | { type: "draft"; text: string }
+  /** 把停止时取回的队列文字接在页面草稿后面。 */
+  | { type: "draft_append"; text: string };
 
 /** 手动可控的 Promise；用于先占住提问接受流程再发起 RPC。 */
 function deferred<T>() {
@@ -74,7 +88,9 @@ export interface ChatSessionOptions {
   workspace?: { name: string; path: string };
   history?: SessionHistory;
   initialTarget: SessionTarget;
-  openPort?: (target: SessionTarget) => AgentPort;
+  openPort?: (target: SessionTarget, permissionMode: ToolPermissionMode) => AgentPort;
+  initialPermissionMode?: ToolPermissionMode;
+  rememberPermissionMode?: (mode: ToolPermissionMode) => void;
   remember: (target: SessionTarget) => void;
   /** 判断文件是否已经落盘；没有实现时按文件目标处理。 */
   fileExists?: (path: string) => boolean;
@@ -84,12 +100,16 @@ export interface ChatSessionOptions {
 export class ChatSession {
   private connection?: AgentConnection;
   private exiting = Promise.resolve();
+  private exitPending = false;
+  private connectionRevision = 0;
   private readonly transcript = new Transcript();
-  private readonly dialogs = new Map<string, SessionDialog | WriteApproval>();
+  private readonly dialogs = new Map<string, SessionDialog | WriteApproval | ToolApproval>();
   private acceptingPrompt?: Promise<PromptDisposition>;
   /** 连接或会话变化时，用它结束挂起的设置请求。 */
   private readonly pendingSettings = new Set<(error: Error) => void>();
   private activeRun = false;
+  private stoppingApprovals?: Set<string>;
+  private resumeSettings?: { model?: AgentModel; thinkingLevel?: string };
   private supportsImages = false;
   private target: SessionTarget;
   private sessionFile?: string;
@@ -100,11 +120,13 @@ export class ChatSession {
     this.target = options.initialTarget;
     this.status = {
       phase: "offline",
+      permissions: { selected: options.initialPermissionMode ?? "confirm" },
       workspace: options.workspace?.name,
       message: options.workspace ? "尚未连接 Pi" : "请先打开一个工作区文件夹。",
       actions: {
         canPrompt: false,
         canStop: false,
+        canEnqueue: false,
         canManageSessions: false,
         canChangeSettings: false,
         canOpenPiTerminal: false,
@@ -130,20 +152,40 @@ export class ChatSession {
 
   /** 等连接就绪后再允许发送消息，并恢复 Pi 的当前历史。 */
   async connect() {
-    if (!this.options.openPort || this.connection) return;
+    if (!this.options.openPort || this.connection || this.status.phase === "starting") return;
+    const revision = this.connectionRevision;
     this.status.startupDiagnostic = undefined;
     this.setPhase("starting");
+    if (this.exitPending) await this.exiting;
+    if (revision !== this.connectionRevision) return;
     const requested = this.target;
-    const port = this.options.openPort(this.target);
+    const port = this.options.openPort(this.target, this.status.permissions.selected);
     const connection = port.open((event) => {
       if (this.connection === connection) this.onEvent(connection, event);
     });
     this.connection = connection;
     try {
-      const state = await connection.getState();
+      let state = await connection.getState();
       if (this.connection !== connection) return;
+      const restore = this.resumeSettings;
+      if (
+        restore?.model &&
+        (state.model?.provider !== restore.model.provider || state.model?.id !== restore.model.id)
+      ) {
+        await connection.setModel(restore.model);
+        if (this.connection !== connection) return;
+        state = await connection.getState();
+        if (this.connection !== connection) return;
+      }
+      if (restore?.thinkingLevel !== undefined && state.thinkingLevel !== restore.thinkingLevel) {
+        await connection.setThinkingLevel(restore.thinkingLevel);
+        if (this.connection !== connection) return;
+        state = await connection.getState();
+        if (this.connection !== connection) return;
+      }
       const history = await connection.getEntries();
       if (this.connection !== connection) return;
+      this.resumeSettings = undefined;
       this.applyState(state);
       this.transcript.replace(history);
       if (requested.kind === "file" && requested.path !== state.sessionFile)
@@ -156,46 +198,54 @@ export class ChatSession {
     }
   }
 
-  /** 准备附件时先占住会话，轮次开始后仍由 Pi 报告何时结算。 */
+  /** 普通提问只能在空闲时提交，插话和追加只能在运行中提交。 */
   async submitPrompt(
     text: string,
     prepare?: () => Promise<PreparedPrompt | undefined>,
+    mode: PromptMode = "prompt",
   ): Promise<boolean> {
     const connection = this.connection;
-    if (!connection || this.acceptingPrompt || this.status.phase !== "idle" || !text.trim())
-      return false;
+    const running = this.status.phase === "running";
+    if (!connection || this.acceptingPrompt || !text.trim()) return false;
+    if (mode === "prompt" ? this.status.phase !== "idle" : !running) return false;
     let prompt: PreparedPrompt = { text };
     if (prepare) {
       const sessionId = this.status.session?.id;
-      this.setPhase("working");
+      // 运行中不换成 working，否则侧栏会误判本轮结束。
+      if (mode === "prompt") this.setPhase("working");
       let prepared: PreparedPrompt | undefined;
       try {
         const next = await prepare();
         if (
           this.connection === connection &&
           this.status.session?.id === sessionId &&
-          !this.activeRun &&
-          !this.dialogs.size
+          !this.dialogs.size &&
+          (mode === "prompt" ? !this.activeRun : this.status.phase === "running")
         ) {
           if (next?.images?.length && !this.supportsImages)
             throw new Error("当前模型不支持图片，请切换模型或移除图片。");
           prepared = next;
         }
       } finally {
-        if (prepared === undefined && this.connection === connection) {
+        if (prepared === undefined && mode === "prompt" && this.connection === connection) {
           this.setPhase(this.activeRun ? "running" : "idle");
         }
       }
       if (prepared === undefined) return false;
       prompt = prepared;
     }
-    this.setPhase("running");
+    if (mode === "prompt") this.setPhase("running");
     const { text: message, images } = prompt;
     this.emitEntry(this.transcript.append("user", images?.length ? `${message}\n[图片]` : message));
     // 先占住接受流程，紧接着到达的「停止」必须等它结算。
     const gate = deferred<PromptDisposition>();
     this.acceptingPrompt = gate.promise;
-    const acceptance = connection.submitPrompt(message, images);
+    const acceptance =
+      mode === "prompt"
+        ? connection.submitPrompt(message, images)
+        : mode === "steer"
+          ? connection.steer(message, images)
+          : connection.followUp(message, images);
     acceptance.then(gate.resolve, gate.reject);
     try {
       const disposition = await gate.promise;
@@ -215,17 +265,41 @@ export class ChatSession {
     }
   }
 
-  /** 关闭本轮弹窗，等待 Pi 停止生成和执行工具。 */
+  /** 停止本轮全部工作：先清空队列再中止，把未投递的文字还给页面。 */
   async stop() {
     const connection = this.connection;
     if (!connection || this.status.phase !== "running") return;
+    const approvals = new Set<string>();
+    this.stoppingApprovals = approvals;
     this.setPhase("stopping");
-    for (const id of this.dialogs.keys()) this.answerDialog(id, null);
+    for (const [id, dialog] of this.dialogs) {
+      if ("preview" in dialog || "approval" in dialog) {
+        this.dialogs.delete(id);
+        approvals.add(id);
+      } else this.answerDialog(id, null);
+    }
+    this.publishStatus();
     try {
       // 等 Pi 收下提问，期间侧栏可能已断开这条连接。
       await this.acceptingPrompt?.catch(() => undefined);
       if (this.connection !== connection) return;
-      await connection.stop();
+      // Pi 会继续执行仍在队列里的消息，先清空才能真的停下。
+      let cleared: AgentQueue | undefined;
+      try {
+        cleared = await connection.clearQueue();
+      } catch (error) {
+        if (this.connection !== connection) return;
+        this.emitEntry(this.transcript.append("error", String(error)));
+      }
+      if (this.connection !== connection) return;
+      this.status.queue = undefined;
+      const restored = cleared ? [...cleared.steering, ...cleared.followUp].join("\n\n") : "";
+      if (restored) this.emit({ type: "draft_append", text: restored });
+      // 先中止再交付工具确认的取消，避免已批准的同批工具趁空档开始执行。
+      const stopped = connection.stop();
+      this.stoppingApprovals = undefined;
+      for (const id of approvals) connection.answerDialog(id, null);
+      await stopped;
       if (this.connection !== connection) return;
       for (const entry of this.transcript.finishRun(true)) this.emitEntry(entry);
       this.emitEntry(this.transcript.append("notice", "已停止。"));
@@ -343,6 +417,18 @@ export class ChatSession {
     });
   }
 
+  /** 空闲时换用新权限，等旧进程退出后接续原会话。 */
+  async setPermissionMode(mode: ToolPermissionMode) {
+    if (!this.connection || !this.currentStatus().actions.canChangeSettings) return;
+    if (this.status.permissions.selected === mode) return;
+    this.resumeSettings = { model: this.status.model, thinkingLevel: this.status.thinkingLevel };
+    this.status.permissions = { selected: mode };
+    this.options.rememberPermissionMode?.(mode);
+    this.abortSettings("权限正在切换，设置未生效。");
+    this.dispose();
+    await this.connect();
+  }
+
   /** 为输入候选读取当前会话的命令，期间用户仍可继续操作。 */
   async readExtensionCommands(sessionId: string): Promise<AgentCommand[]> {
     const connection = this.connection;
@@ -384,7 +470,10 @@ export class ChatSession {
     const dialog = this.dialogs.get(id);
     if (!dialog || !this.connection) return;
     this.dialogs.delete(id);
-    const confirm = dialog.method === "confirm" || dialog.method === "write_approval";
+    const confirm =
+      dialog.method === "confirm" ||
+      dialog.method === "write_approval" ||
+      dialog.method === "tool_approval";
     const valid = confirm ? typeof value === "boolean" : typeof value === "string";
     this.connection.answerDialog(id, valid ? value : null);
     this.publishStatus();
@@ -392,13 +481,22 @@ export class ChatSession {
 
   /** 先断开会话对旧连接的引用，再让子进程退出。 */
   dispose() {
+    this.connectionRevision++;
+    this.stoppingApprovals = undefined;
+    this.status.permissions = { selected: this.status.permissions.selected };
     const connection = this.connection;
     if (!connection) return;
     this.connection = undefined;
     this.acceptingPrompt = undefined;
     this.dialogs.clear();
     this.status.model = undefined;
-    this.exiting = Promise.all([this.exiting, connection.dispose()]).then(() => undefined);
+    this.status.queue = undefined;
+    this.activeRun = false;
+    this.exitPending = true;
+    const exiting = Promise.all([this.exiting, connection.dispose()]).then(() => {
+      if (this.exiting === exiting) this.exitPending = false;
+    });
+    this.exiting = exiting;
     for (const entry of this.transcript.finishRun(false)) this.emitEntry(entry);
   }
 
@@ -452,6 +550,7 @@ export class ChatSession {
     const history = await connection.getEntries();
     if (this.connection !== connection) return;
     this.applyState(state);
+    this.status.queue = undefined;
     this.transcript.replace(history);
     this.publishSnapshot();
   }
@@ -468,6 +567,10 @@ export class ChatSession {
     this.status.model = state.model ? { ...state.model } : undefined;
     this.supportsImages = state.supportsImages ?? false;
     this.status.thinkingLevel = state.thinkingLevel;
+    this.status.permissions = {
+      selected: this.status.permissions.selected,
+      applied: state.permissionMode,
+    };
     this.status.session = {
       id: state.sessionId,
       ...(state.sessionName ? { name: state.sessionName } : {}),
@@ -492,6 +595,7 @@ export class ChatSession {
     const dialog = this.dialogs.values().next().value;
     return {
       ...this.status,
+      permissions: { ...this.status.permissions },
       dialog:
         dialog && "preview" in dialog
           ? {
@@ -502,10 +606,19 @@ export class ChatSession {
               path: dialog.preview.path,
               refreshed: dialog.preview.refreshed,
             }
-          : dialog,
+          : dialog && "approval" in dialog
+            ? {
+                id: dialog.id,
+                method: "tool_approval",
+                title: "工具执行审批",
+                tool: dialog.approval.tool,
+                input: dialog.approval.input,
+              }
+            : dialog,
       actions: {
         canPrompt: idle,
         canStop: running,
+        canEnqueue: running,
         canManageSessions: idle,
         canChangeSettings: idle,
         canOpenPiTerminal: this.status.startupDiagnostic !== undefined,
@@ -614,10 +727,18 @@ export class ChatSession {
   private handleDialog(event: AgentUiRequest) {
     switch (event.method) {
       case "write_approval":
+      case "tool_approval":
       case "select":
       case "confirm":
       case "input":
       case "editor":
+        if (
+          (event.method === "tool_approval" || event.method === "write_approval") &&
+          this.stoppingApprovals
+        ) {
+          this.stoppingApprovals.add(event.id);
+          break;
+        }
         this.dialogs.set(event.id, event);
         if (this.isStopping()) this.answerDialog(event.id, null);
         else this.publishStatus();
@@ -674,7 +795,13 @@ export class ChatSession {
         if (entry) this.emitEntry(entry);
         if (event.type === "tool_end") {
           for (const [id, dialog] of this.dialogs) {
-            if ("preview" in dialog && dialog.preview.callId === event.callId) {
+            const callId =
+              "preview" in dialog
+                ? dialog.preview.callId
+                : "approval" in dialog
+                  ? dialog.approval.callId
+                  : undefined;
+            if (callId === event.callId) {
               this.dialogs.delete(id);
               this.publishStatus();
             }
@@ -684,13 +811,29 @@ export class ChatSession {
       }
       case "agent_settled": {
         this.activeRun = false;
+        const hadQueue = this.status.queue !== undefined;
+        let hadApproval = false;
+        for (const [id, dialog] of this.dialogs) {
+          if ("preview" in dialog || "approval" in dialog) {
+            this.dialogs.delete(id);
+            hadApproval = true;
+          }
+        }
+        this.status.queue = undefined;
         const changed = this.transcript.finishRun(event.aborted || this.isStopping());
         for (const entry of changed) this.emitEntry(entry);
         if (!this.isStopping()) {
           if (event.aborted) this.emitEntry(this.transcript.append("notice", "已停止。"));
           this.refreshTarget();
           if (this.status.phase === "running") this.setPhase("idle");
-        }
+          else if (hadQueue || hadApproval) this.publishStatus();
+        } else if (hadQueue || hadApproval) this.publishStatus();
+        break;
+      }
+      case "queue_update": {
+        const { steering, followUp } = event.queue;
+        this.status.queue = steering.length || followUp.length ? { steering, followUp } : undefined;
+        this.publishStatus();
         break;
       }
       case "extension_ui_request":

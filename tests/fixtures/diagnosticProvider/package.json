@@ -1,0 +1,12 @@
+{
+  "name": "test-diagnostic-provider",
+  "publisher": "fixture",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.106.0"
+  },
+  "main": "./provider.cjs",
+  "activationEvents": [
+    "onLanguage:plaintext"
+  ]
+}
