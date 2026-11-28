@@ -102,6 +102,7 @@ export function permissionSession(initial: Mode = "confirm", fileExists = true) 
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},
+    openFile: async () => {},
     openWritePreview: async () => {},
     showInputBox: async () => undefined,
     showQuickPick: async () => undefined,

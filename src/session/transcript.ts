@@ -70,8 +70,7 @@ export class Transcript {
       } else this.endResult(message.callId, message.name, message.output, message.isError);
     }
     // 没有工具结果的调用说明当时被中止或异常结束。
-    for (const tool of [...this.tools.values()])
-      this.setTool(tool.id, { ...tool, status: "error" });
+    for (const tool of this.tools.values()) this.setEntry({ ...tool, status: "error" });
     this.tools.clear();
     this.runError = undefined;
   }
@@ -171,13 +170,8 @@ export class Transcript {
     this.endTool(callId, output, isError);
   }
 
-  private setTool(id: number, entry: ToolEntry) {
-    for (const [callId, tool] of this.tools) if (tool.id === id) this.tools.set(callId, entry);
-    this.setEntry(entry);
-  }
-
   private setEntry(next: TranscriptEntry) {
-    const index = this.entries.findIndex((entry) => entry.id === next.id);
-    if (index !== -1) this.entries[index] = next;
+    // 当前记录只追加或整段清空，ID 与首条 ID 的差就是数组位置。
+    this.entries[next.id - this.entries[0].id] = next;
   }
 }

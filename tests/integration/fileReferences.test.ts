@@ -73,6 +73,26 @@ async function findOne(references: FileOperations, query: string) {
   return items[0]!;
 }
 
+test("文件链接校验实际路径、工作区归属和普通文件类型", async () => {
+  const fixture = await filesFixture();
+  const refs = fileReferences(fixture);
+  await symlink(fixture.files.external, fixture.files.outsideLink);
+  expect(await refs.resolveFileLink("docs/示例%20draft.txt:2")).toEqual({
+    file: fixture.files.valid,
+    line: 2,
+  });
+  for (const path of [
+    fixture.files.outsideLink,
+    fixture.files.external,
+    fixture.files.folder,
+    fixture.files.nestedFile,
+    "../other/draft.txt",
+    "command:test",
+  ]) {
+    await expect(refs.resolveFileLink(path)).rejects.toThrow();
+  }
+});
+
 test("FILES-01 搜索仅交付根目录文件，发送重新读盘并校验文本上限", async () => {
   const fixture = await filesFixture();
   const references = fileReferences(fixture);
@@ -151,11 +171,13 @@ function createFixture(attachments: FileOperations) {
     session,
     attachments: {
       ...attachments,
+      resolveFileLink: vi.fn(),
       diagnosticPath: vi.fn(),
       addDiagnostic: vi.fn(),
       addSelection: vi.fn(),
       addImage: vi.fn(),
       addPastedImage: vi.fn(),
+      imagePreview: vi.fn(),
       locateSelection: vi.fn(),
     },
     pickImage: async () => undefined,
@@ -163,6 +185,7 @@ function createFixture(attachments: FileOperations) {
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},
+    openFile: async () => {},
     openWritePreview: async () => {},
     showInputBox: async () => undefined,
     showQuickPick: async () => undefined,

@@ -16,12 +16,20 @@ const labels = (ui: Ui) =>
     "[...d.querySelectorAll('#references [data-kind=image] .reference-label')].map(el => el.textContent)",
   );
 const draft = (ui: Ui) => ui.view<string>("d.querySelector('#prompt').value");
+const previewLoaded = (ui: Ui) =>
+  ui.view<boolean>(
+    `(() => {
+      const image = d.querySelector('#references [data-kind=image] img');
+      return Boolean(image && image.complete && image.naturalWidth > 0);
+    })()`,
+  );
 
 async function imageLabel(ui: Ui, name = clipboardLabel) {
   await until(`显示 ${name} 图片标签`, async () => {
     const images = await labels(ui);
     return images.length === 1 && images[0] === name;
   });
+  await until(`${name} 缩略图已加载`, () => previewLoaded(ui));
 }
 
 scenario(
@@ -61,7 +69,7 @@ scenario(
       await ui.hideSidebar();
       await ui.openSidebar();
       expect(await draft(ui)).toBe(`${question} `);
-      expect(await labels(ui)).toEqual([clipboardLabel]);
+      await imageLabel(ui);
       expect(
         await ui.view(
           "d.querySelector('#references [data-kind=file] .reference-label').textContent",

@@ -1,5 +1,5 @@
 // 侧栏应用：组合会话、记录、设置和输入区，并把用户动作发给宿主。
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { maxImageBytes, type SidebarModel, type WebviewToHost } from "../contracts/sidebar";
 import type { CommandQuery } from "./commandQuery";
 import { Composer } from "./composer";
@@ -11,6 +11,7 @@ import { PermissionPicker } from "./permissionPicker";
 import { SessionPicker } from "./sessionPicker";
 import { SettingsView } from "./settingsView";
 import { createSidebarState, sidebarReducer } from "./sidebarState";
+import { RunActivity } from "./transcript/runActivity";
 import { TranscriptView } from "./transcript/transcriptView";
 import { createSidebarChannel, type SidebarWebviewApi } from "./useSidebar";
 
@@ -51,6 +52,21 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
     return () => window.clearTimeout(timer);
   }, [api, commandSearch, fileSearch]);
 
+  // 预览只留在页面内存；页面重建后按引用标识向宿主重新取。
+  const previewRequests = useRef(new Set<string>());
+  useEffect(() => {
+    for (const reference of references) {
+      if (reference.kind !== "image" || state.imagePreviews[reference.id]) continue;
+      if (previewRequests.current.has(reference.id)) continue;
+      previewRequests.current.add(reference.id);
+      api.postMessage({ type: "image_preview", id: reference.id });
+    }
+  }, [api, references, state.imagePreviews]);
+
+  const openFile = useCallback(
+    (path: string) => api.postMessage({ type: "open_workspace_file", path }),
+    [api],
+  );
   const send = (message: WebviewToHost) => api.postMessage(message);
   const requestId = () => `request-${++nextId.current}`;
 
@@ -182,6 +198,10 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   );
   return (
     <>
+      {(state.awaitingSnapshot ||
+        (state.status.phase === "starting" && !dialog && !state.status.startupDiagnostic)) && (
+        <span id="pi-connecting" hidden />
+      )}
       {!showSettings && (
         <SessionPicker
           status={state.status}
@@ -252,7 +272,12 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
         />
       ) : (
         <>
-          <TranscriptView entries={state.entries} />
+          <TranscriptView
+            key={state.entries[0]?.id ?? "empty"}
+            entries={state.entries}
+            onOpenFile={openFile}
+          />
+          {state.status.phase === "running" && !dialog && <RunActivity entries={state.entries} />}
           <DialogView
             dialog={dialog}
             onOpenWritePreview={(id) => send({ type: "open_write_preview", id })}
@@ -299,6 +324,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             queue={state.status.queue}
             isPastingImage={Boolean(pendingPastedImage)}
             references={references}
+            imagePreviews={state.imagePreviews}
             fileSearch={fileSearch}
             commandSearch={commandSearch}
             commandPrefilled={state.commandPrefilled}

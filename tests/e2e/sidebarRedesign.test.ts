@@ -28,6 +28,14 @@ scenario(
       expect(
         await ui.view<number>(`d.documentElement.scrollWidth - d.defaultView.innerWidth`),
       ).toBeLessThanOrEqual(1);
+      expect(
+        await ui.view(`(() => {
+          const root = d.querySelector('#root');
+          return [d.documentElement, d.body, root].map((el) =>
+            d.defaultView.getComputedStyle(el).overflowY
+          );
+        })()`),
+      ).toEqual(["hidden", "hidden", "hidden"]);
     };
     const capture = async (name: string) => {
       artifacts.push(await desktop.screenshot(directory, `${name}-desktop.png`));

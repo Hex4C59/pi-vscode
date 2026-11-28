@@ -46,90 +46,112 @@ import {
 import { until } from "./cdp";
 import { scenario, type ScenarioOptions } from "./scenario";
 
-scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, desktop, step }) => {
-  await step("选中编辑器文本并加入引用列表", async () => {
-    await ui.selectFixture();
-    await ui.chooseContextTool("#attach");
-    await until("侧栏显示行号引用，输入框保持原样", () =>
-      ui.view(
-        `d.querySelector('#references [data-kind="selection"] button')?.textContent === 'fixture.txt:1' && d.querySelector('#prompt').value === ''`,
-      ),
-    );
-  });
-  await step("按 Enter 发送选区和修改请求", async () => {
-    await ui.replaceDraft("E2E 修改文件");
-    await ui.enter();
-    await until("Pi 发送包含选区的请求", () =>
-      desktop.model.requests.some(
-        ({ role, text }) =>
-          role === "user" &&
-          text.includes("E2E 修改文件") &&
-          text.includes("fixture.txt:1") &&
-          text.includes(originalText),
-      ),
-    );
-  });
-  await step("审阅写入前的 Diff 并批准", async () => {
-    await until("edit 审批卡出现", () =>
-      ui.view(
-        `d.querySelector('#interaction')?.innerText.includes('edit') && d.querySelector('#write-preview')?.checkVisibility()`,
-      ),
-    );
-    expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
-      `${originalText}\n`,
-    );
-    await ui.click("#write-preview");
-    await until("Diff 左侧为原文且右侧为拟写文本", async () => {
-      const diff = await ui.readDiff();
-      return diff?.before === originalText && diff.after === editedText;
+scenario(
+  "E2E-01",
+  "在辅助侧栏发送选区并修改文件",
+  async ({ ui, desktop, step, directory, artifacts }) => {
+    await step("选中编辑器文本并加入引用列表", async () => {
+      await ui.selectFixture();
+      await ui.chooseContextTool("#attach");
+      await until("侧栏显示行号引用，输入框保持原样", () =>
+        ui.view(
+          `d.querySelector('#references [data-kind="selection"] button')?.textContent === 'fixture.txt:1' && d.querySelector('#prompt').value === ''`,
+        ),
+      );
     });
-    expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
-      `${originalText}\n`,
-    );
-    await ui.click("#write-allow");
-  });
-  await step("确认工具完成且文件实际变化", async () => {
-    await until("edit 工具显示完成", () =>
-      ui.view(
-        `d.querySelector('.tool summary')?.textContent.includes('修改文件') && d.querySelector('.tool [data-status="done"]')?.textContent === '完成'`,
-      ),
-    );
-    await ui.click(".tool summary");
-    expect(
-      await ui.view(
-        `d.querySelector('details.tool[open] pre')?.textContent.includes('fixture.txt')`,
-      ),
-    ).toBe(true);
-    expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(`${editedText}\n`);
-  });
-  await step("同一条工具记录更新后保留展开状态", async () => {
-    // 展开后等 Pi 再推一次同一工具的状态，确认详情仍打开。
-    // 同一条工具记录在增量更新后仍应只有一张卡片，且保持展开。
-    const sameCard = await until("工具卡仍保持展开", () =>
-      ui.view<boolean>(`(() => {
+    await step("按 Enter 发送选区和修改请求", async () => {
+      await ui.replaceDraft("E2E 修改文件");
+      await ui.enter();
+      await until("Pi 发送包含选区的请求", () =>
+        desktop.model.requests.some(
+          ({ role, text }) =>
+            role === "user" &&
+            text.includes("E2E 修改文件") &&
+            text.includes("fixture.txt:1") &&
+            text.includes(originalText),
+        ),
+      );
+    });
+    await step("审阅写入前的 Diff 并批准", async () => {
+      await until("edit 审批卡出现", () =>
+        ui.view(
+          `d.querySelector('#interaction')?.innerText.includes('edit') && d.querySelector('#write-preview')?.checkVisibility()`,
+        ),
+      );
+      expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
+        `${originalText}\n`,
+      );
+      const motion = await ui.view<{ reduced: boolean; name: string }>(`(() => {
+      const action = d.querySelector('.tool summary .step-action');
+      return { reduced: d.defaultView.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        name: d.defaultView.getComputedStyle(action).animationName };
+    })()`);
+      expect(motion.name).toBe(motion.reduced ? "none" : "execution-sheen");
+      artifacts.push(
+        await desktop.screenshot(directory, "active-execution.png", await ui.sidebarBounds()),
+      );
+      await ui.click("#write-preview");
+      await until("Diff 左侧为原文且右侧为拟写文本", async () => {
+        const diff = await ui.readDiff();
+        return diff?.before === originalText && diff.after === editedText;
+      });
+      expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
+        `${originalText}\n`,
+      );
+      await ui.click("#write-allow");
+    });
+    await step("确认工具完成且文件实际变化", async () => {
+      await until("edit 工具显示完成", () =>
+        ui.view(
+          `d.querySelector('.tool summary')?.textContent.includes('修改文件') && d.querySelector('.tool [data-status="done"]')?.textContent === '完成'`,
+        ),
+      );
+      expect(
+        await ui.view(
+          `d.defaultView.getComputedStyle(d.querySelector('.tool summary .step-action')).animationName`,
+        ),
+      ).toBe("none");
+      await ui.click(".tool summary");
+      expect(
+        await ui.view(
+          `d.querySelector('details.tool[open] pre')?.textContent.includes('fixture.txt')`,
+        ),
+      ).toBe(true);
+      expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
+        `${editedText}\n`,
+      );
+    });
+    await step("同一条工具记录更新后保留展开状态", async () => {
+      // 展开后等 Pi 再推一次同一工具的状态，确认详情仍打开。
+      // 同一条工具记录在增量更新后仍应只有一张卡片，且保持展开。
+      const sameCard = await until("工具卡仍保持展开", () =>
+        ui.view<boolean>(`(() => {
         const cards = [...d.querySelectorAll('details.tool')];
         return cards.length === 1 && cards[0].open;
       })()`),
-    );
-    expect(sameCard, "同一条工具增量不应新建或收起卡片").toBe(true);
-  });
+      );
+      expect(sameCard, "同一条工具增量不应新建或收起卡片").toBe(true);
+    });
 
-  await step("确认 Markdown 和清空草稿", async () => {
-    await until("显示加粗的模型回复", () =>
-      ui.view(`d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)}`),
-    );
-    expect(await ui.view(`d.querySelector('.assistant pre code')?.textContent.trim()`)).toBe(
-      editedText,
-    );
-    expect(await ui.view(`d.querySelector('.assistant img') === null`)).toBe(true);
-    expect(await ui.view(`d.querySelector('#prompt')?.value`)).toBe("");
-    expect(await ui.view(`d.querySelector('#references')`)).toBeNull();
-    // 收起工具卡后回到底部，结束截图才能同时看到回复和输入区。
-    await ui.view(
-      `(() => { const el = d.querySelector('#conversation'); if (el) el.scrollTop = el.scrollHeight; return true; })()`,
-    );
-  });
-});
+    await step("确认 Markdown 和清空草稿", async () => {
+      await until("显示加粗的模型回复", () =>
+        ui.view(
+          `d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)}`,
+        ),
+      );
+      expect(await ui.view(`d.querySelector('.assistant pre code')?.textContent.trim()`)).toBe(
+        editedText,
+      );
+      expect(await ui.view(`d.querySelector('.assistant img') === null`)).toBe(true);
+      expect(await ui.view(`d.querySelector('#prompt')?.value`)).toBe("");
+      expect(await ui.view(`d.querySelector('#references')`)).toBeNull();
+      // 收起工具卡后回到底部，结束截图才能同时看到回复和输入区。
+      await ui.view(
+        `(() => { const el = d.querySelector('#conversation'); if (el) el.scrollTop = el.scrollHeight; return true; })()`,
+      );
+    });
+  },
+);
 
 scenario(
   "E2E-02",
@@ -145,6 +167,29 @@ scenario(
         ),
       );
     });
+    await step("工具尚未运行时，输入框上方也有可见的动态反馈", async () => {
+      expect(await ui.view(`d.querySelector('#run-activity')?.checkVisibility() ?? false`)).toBe(
+        true,
+      );
+      expect(await ui.view(`d.querySelector('#run-activity').textContent`)).toContain(
+        "Pi 正在回复",
+      );
+      const bounds = await ui.sidebarBounds();
+      artifacts.push(await desktop.screenshot(directory, "reply-active.png", bounds));
+      const animated = await ui.view(
+        `d.defaultView.matchMedia('(prefers-reduced-motion: no-preference)').matches`,
+      );
+      if (animated) {
+        const frame = () =>
+          ui.view<string>(
+            `d.defaultView.getComputedStyle(d.querySelector('#run-activity .activity-spinner')).transform`,
+          );
+        const first = await frame();
+        expect(first).not.toBe("none");
+        await until("运行指示器在相邻采样间转动", async () => (await frame()) !== first);
+        artifacts.push(await desktop.screenshot(directory, "reply-active-next.png", bounds));
+      }
+    });
     await step("点击停止并等待模型连接关闭", async () => {
       await ui.click("#stop");
       await until("停止按钮隐藏并提示已停止", () =>
@@ -152,6 +197,7 @@ scenario(
           `!d.querySelector('#stop')?.checkVisibility() && [...d.querySelectorAll('.notice')].some(el => el.textContent === '已停止。')`,
         ),
       );
+      expect(await ui.view(`d.querySelector('#run-activity') === null`)).toBe(true);
       await until("模型收到流式连接取消", () => desktop.model.cancelled === 1);
       artifacts.push(await desktop.screenshot(directory, "stopped.png"));
     });

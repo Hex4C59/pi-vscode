@@ -56,6 +56,7 @@ export type SidebarAction =
 
 /** 侧栏的一份页面状态；所有字段都是不可变值。 */
 export interface SidebarState {
+  awaitingSnapshot: boolean;
   status: SidebarStatus;
   entries: SidebarEntry[];
   draft: string;
@@ -65,6 +66,8 @@ export interface SidebarState {
   commandPrefilled: boolean;
   referenceScope: string;
   references: SidebarReference[];
+  /** 图片预览只存在页面内存，重开页面后按引用标识重新取。 */
+  imagePreviews: Record<string, string>;
   fileSearch?: FileSearch;
   commandSearch?: CommandSearch;
   pendingPrompt?: { requestId: string; draftVersion: number };
@@ -96,6 +99,7 @@ export function createSidebarState(
   references: SidebarReference[] = [],
 ): SidebarState {
   return {
+    awaitingSnapshot: true,
     status: offlineStatus,
     entries: [],
     draft,
@@ -103,6 +107,7 @@ export function createSidebarState(
     commandPrefilled: false,
     referenceScope,
     references,
+    imagePreviews: {},
   };
 }
 
@@ -132,9 +137,18 @@ function addReference(state: SidebarState, reference: SidebarReference) {
     return { ...state, promptError: referenceLimitError };
   }
   const references = state.references.slice();
+  let imagePreviews = state.imagePreviews;
   if (previous === -1) references.push(reference);
-  else references[previous] = reference;
-  return editDraft(state, state.draft, references);
+  else {
+    const replaced = references[previous];
+    references[previous] = reference;
+    // 换图后旧缩略图没有用处，立即释放，避免连续粘贴占用内存。
+    if (replaced.kind === "image" && replaced.id !== reference.id && imagePreviews[replaced.id]) {
+      imagePreviews = { ...imagePreviews };
+      delete imagePreviews[replaced.id];
+    }
+  }
+  return { ...editDraft(state, state.draft, references), imagePreviews };
 }
 
 function activeCommandSearch(state: SidebarState, status: SidebarStatus) {
@@ -168,6 +182,7 @@ export function sidebarReducer(
         message.status.model?.id !== state.status.model?.id;
       return {
         ...state,
+        awaitingSnapshot: false,
         status: message.status,
         entries: message.entries,
         commandSearch: activeCommandSearch(state, message.status),
@@ -201,6 +216,7 @@ export function sidebarReducer(
       return {
         ...editDraft(state, state.draft, []),
         referenceScope: message.scopeId,
+        imagePreviews: {},
         pendingDiagnostic: undefined,
         pendingPastedImage: undefined,
       };
@@ -250,6 +266,15 @@ export function sidebarReducer(
     }
     case "paste_image_error":
       return { ...state, promptError: message.error };
+    case "image_preview_result": {
+      // 已经移除的引用不再接收迟到的预览。
+      if (!message.preview) return state;
+      if (!state.references.some(({ id }) => id === message.id)) return state;
+      return {
+        ...state,
+        imagePreviews: { ...state.imagePreviews, [message.id]: message.preview },
+      };
+    }
     case "file_search": {
       const { scopeId, requestId, query } = message;
       if (!scopeId || scopeId !== state.referenceScope) return state;
@@ -337,7 +362,9 @@ export function sidebarReducer(
     case "remove_reference": {
       const references = state.references.filter(({ id }) => id !== message.id);
       if (references.length === state.references.length) return state;
-      return editDraft(state, state.draft, references);
+      const imagePreviews = { ...state.imagePreviews };
+      delete imagePreviews[message.id];
+      return { ...editDraft(state, state.draft, references), imagePreviews };
     }
     case "prompt_result": {
       const pending = state.pendingPrompt;
@@ -345,7 +372,10 @@ export function sidebarReducer(
       if (!message.accepted) {
         return { ...state, pendingPrompt: undefined, promptError: message.error };
       }
-      const next = state.draftVersion === pending.draftVersion ? editDraft(state, "", []) : state;
+      const next =
+        state.draftVersion === pending.draftVersion
+          ? { ...editDraft(state, "", []), imagePreviews: {} }
+          : state;
       return { ...next, pendingPrompt: undefined };
     }
     case "settings_result": {

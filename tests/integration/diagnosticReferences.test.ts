@@ -50,6 +50,7 @@ test("DIAGNOSTIC-01 同位置同消息的警告和错误按添加顺序独立发
       readSelection: () => undefined,
       openSelection: async () => {},
       openPiTerminal: () => {},
+      openFile: async () => {},
       openWritePreview: async () => {},
       showInputBox: async () => undefined,
       showQuickPick: async () => undefined,

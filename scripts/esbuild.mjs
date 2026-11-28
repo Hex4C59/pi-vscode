@@ -15,10 +15,12 @@ const host = {
   external: ["vscode", "@earendil-works/pi-coding-agent"],
   outfile: "out/extension.js",
 };
+const watch = process.argv.includes("--watch");
 const webview = {
   ...shared,
   entryPoints: ["src/webview/main.tsx"],
   jsx: "automatic",
+  minify: !watch,
   target: "es2022",
   outfile: "out/chat.js",
 };
@@ -30,7 +32,7 @@ const toolPermissions = {
 };
 const builds = [host, webview, toolPermissions];
 
-if (process.argv.includes("--watch")) {
+if (watch) {
   const contexts = await Promise.all(builds.map((options) => esbuild.context(options)));
   await Promise.all(contexts.map((ctx) => ctx.watch()));
 } else {

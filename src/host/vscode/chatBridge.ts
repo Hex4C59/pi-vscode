@@ -132,6 +132,8 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "attach_selection":
           case "attach_image":
           case "paste_image":
+          case "image_preview":
+          case "open_workspace_file":
           case "open_reference":
           case "open_pi_terminal":
           case "open_write_preview":
@@ -178,6 +180,7 @@ export interface ChatHostDependencies extends ChatHostWorkbench {
   /** 读取当前编辑器的主选区。 */
   readSelection(): SelectionSnapshot | undefined;
   /** 让编辑器聚焦记录的选区位置。 */
+  openFile(location: { file: string; line?: number }): Promise<void>;
   openSelection(location: SelectionLocation): Promise<void>;
   openPiTerminal(): void;
   openWritePreview(id: string, preview: AgentWritePreview): Promise<void>;
@@ -213,6 +216,8 @@ export function createChatHost(dependencies: ChatHostDependencies) {
       const send = (message: HostToWebview) => {
         if (alive) post(message);
       };
+      // 页面加载脚本时就启动 Pi。连接进度和历史由 ready 的快照交付。
+      void session.connect();
       const originSession = () => session.getSnapshot().status.session?.id ?? "";
 
       const settings = (requestId: string, run: () => Promise<SidebarSettingsCandidates>) => {
@@ -302,6 +307,19 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         } catch (error) {
           send({ ...reply, ok: false, error: (error as Error).message });
         }
+      };
+
+      const previewImage = (id: string) => {
+        if (!attachments || !isRequestId(id)) return;
+        void attachments.imagePreview(id).then(
+          (preview) => send({ type: "image_preview_result", id, preview }),
+          (error: unknown) =>
+            send({
+              type: "image_preview_result",
+              id,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        );
       };
 
       const openReference = (id: string) => {
@@ -432,10 +450,6 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             if (ready) return;
             ready = true;
             unsubscribe = session.subscribe((update) => send(update as HostToWebview));
-            // 已有连接时 connect 会直接返回，这里补一次状态确保页面拿到最新可用性。
-            void session
-              .connect()
-              .then(() => send({ type: "status", status: session.getSnapshot().status }));
             return;
           case "prompt":
             submit(message);
@@ -493,6 +507,24 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             return;
           case "paste_image":
             pasteImage(message);
+            return;
+          case "image_preview":
+            previewImage(message.id);
+            return;
+          case "open_workspace_file":
+            if (typeof message.path !== "string") return;
+            if (!attachments) {
+              dependencies.showInformationMessage("请先打开一个工作区文件夹。");
+              return;
+            }
+            void attachments
+              .resolveFileLink(message.path)
+              .then((location) => {
+                if (alive) return dependencies.openFile(location);
+              })
+              .catch((error: unknown) => {
+                if (alive) dependencies.showInformationMessage(`无法打开文件：${String(error)}`);
+              });
             return;
           case "open_reference":
             openReference(message.id);

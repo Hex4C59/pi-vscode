@@ -2,7 +2,7 @@
   "name": "pi-vscode",
   "displayName": "Pi",
   "description": "Use Pi as a coding agent in the Secondary Side Bar.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "hex4c59",
   "repository": {
     "type": "git",
@@ -51,7 +51,15 @@
           "dark": "media/pi-dark.svg"
         }
       }
-    ]
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "pi.start",
+          "group": "navigation"
+        }
+      ]
+    }
   },
   "activationEvents": [
     "onView:pi.chat",

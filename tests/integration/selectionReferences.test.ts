@@ -50,6 +50,7 @@ test("SELECTION-01 选区元数据只回发起绑定，重开后可按 ID 跳转
       showInputBox: async () => undefined,
       showQuickPick: async () => undefined,
       openPiTerminal: () => {},
+      openFile: async () => {},
       openWritePreview: async () => {},
     });
     const received = vi.fn();

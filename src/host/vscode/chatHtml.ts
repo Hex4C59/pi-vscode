@@ -10,13 +10,16 @@ export function chatHtml(webview: Webview, cssFile: Uri, jsFile: Uri) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource}; img-src ${webview.cspSource};">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src ${webview.cspSource}; img-src ${webview.cspSource} data:;">
   <link rel="stylesheet" href="${css}">
   <script defer src="${js}"></script>
   <title>Pi</title>
 </head>
 <body>
   <div id="root"></div>
+  <div id="pi-startup" role="status" aria-label="正在连接 Pi">
+    <span class="startup-mark" aria-hidden="true"></span>
+  </div>
 </body>
 </html>`;
 }

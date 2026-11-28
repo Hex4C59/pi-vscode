@@ -15,6 +15,7 @@ const composerProps = {
   queueMode: "steer" as const,
   isPastingImage: false,
   references: [],
+  imagePreviews: {},
   commandPrefilled: false,
   onDraftChange: noop,
   onPasteImages: noop,

@@ -38,6 +38,7 @@ type ComposerProps = {
   queue?: { steering: string[]; followUp: string[] };
   isPastingImage: boolean;
   references: SidebarReference[];
+  imagePreviews: Record<string, string>;
   fileSearch?: FileSearch;
   commandSearch?: CommandSearch;
   commandPrefilled: boolean;
@@ -78,6 +79,7 @@ export function Composer({
   queue,
   isPastingImage,
   references,
+  imagePreviews,
   fileSearch,
   commandSearch,
   commandPrefilled,
@@ -100,6 +102,7 @@ export function Composer({
   const observed = useRef<ReturnType<typeof queriesAt> | undefined>(undefined);
   const restoreCaret = useRef<{ start: number; draft: string } | undefined>(undefined);
   const [highlight, setHighlight] = useState<{ requestId: string; index: number }>();
+  const [expandedImages, setExpandedImages] = useState<ReadonlySet<string>>(() => new Set());
   const search = commandSearch ?? fileSearch;
   const kind = commandSearch ? "command" : "file";
   const candidateName = commandSearch ? "命令" : "文件";
@@ -200,12 +203,50 @@ export function Composer({
           {references.map((reference) => {
             const { id, kind } = reference;
             const label = referenceLabel(reference);
+            if (kind === "image") {
+              const preview = imagePreviews[id];
+              const expanded = expandedImages.has(id);
+              return (
+                <li key={id} data-kind={kind} className="image-reference-item">
+                  <figure className="image-reference" data-expanded={expanded ? "true" : undefined}>
+                    {preview ? (
+                      <img className="image-reference-image" src={preview} alt="" />
+                    ) : (
+                      <span className="image-reference-placeholder" aria-hidden="true">
+                        <span className="icon i-image" />
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="quiet remove-reference image-reference-remove"
+                      aria-label={`移除引用 ${label}`}
+                      title="移除图片"
+                      onClick={() => onRemoveReference(id)}
+                    >
+                      ×
+                    </button>
+                    <button
+                      type="button"
+                      className="quiet image-reference-caption"
+                      title={label}
+                      aria-expanded={expanded}
+                      onClick={() =>
+                        setExpandedImages((previous) => {
+                          const next = new Set(previous);
+                          if (!next.delete(id)) next.add(id);
+                          return next;
+                        })
+                      }
+                    >
+                      <span className="reference-label">{label}</span>
+                      <span className="icon i-chevron" aria-hidden="true" />
+                    </button>
+                  </figure>
+                </li>
+              );
+            }
             return (
-              <li
-                key={id}
-                data-kind={kind}
-                data-path={kind === "image" ? undefined : reference.path}
-              >
+              <li key={id} data-kind={kind} data-path={reference.path}>
                 {kind === "selection" ? (
                   <button
                     type="button"

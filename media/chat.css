@@ -21,6 +21,7 @@ body,
   height: 100%;
   min-width: 0;
   margin: 0;
+  overflow: hidden;
 }
 body {
   background: var(--canvas);
@@ -30,7 +31,27 @@ body {
 #root {
   display: flex;
   flex-direction: column;
-  overflow: auto;
+}
+#pi-startup {
+  display: none;
+  height: 100%;
+  place-content: center;
+}
+#root:is(:empty, :has(> #pi-connecting)) {
+  display: none;
+}
+#root:is(:empty, :has(> #pi-connecting)) + #pi-startup {
+  display: grid;
+}
+.startup-mark {
+  width: 64px;
+  height: 80px;
+  background: url(piStartup.svg) center / contain no-repeat;
+}
+@media (prefers-reduced-motion: reduce) {
+  .startup-mark {
+    background: url(piWelcome.svg) center / 44px no-repeat;
+  }
 }
 button,
 input,
@@ -94,6 +115,9 @@ button.quiet:hover:not(:disabled) {
 }
 .i-chevron {
   --glyph: url(icons/chevron-down.svg);
+}
+.i-image {
+  --glyph: url(icons/image.svg);
 }
 .i-shield {
   --glyph: url(icons/shield-check.svg);
@@ -371,10 +395,62 @@ pre {
 .step-state[data-state="error"] {
   background: var(--vscode-errorForeground);
 }
+#run-activity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin: 3px 14px 0;
+  min-height: 22px;
+  color: var(--ink);
+  font-size: 0.92em;
+}
+.activity-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.activity-spinner,
 .step-state[data-state="running"] {
-  background: var(--vscode-progressBar-background);
-  outline: 1px solid var(--vscode-progressBar-background);
-  outline-offset: 2px;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  border-inline-end-color: transparent;
+  border-top-color: var(--vscode-progressBar-background, currentColor);
+  background: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity-spinner,
+  .step-state[data-state="running"] {
+    animation: activity-spin 850ms linear infinite;
+  }
+}
+@keyframes activity-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .tool summary:has(.step-state[data-state="running"]) :is(.step-action, .step-target),
+  .live-target {
+    color: transparent;
+    background-image: linear-gradient(105deg, var(--muted) 38%, var(--ink) 50%, var(--muted) 62%);
+    background-size: 250% 100%;
+    background-clip: text;
+    animation: execution-sheen 2s ease-in-out infinite;
+  }
+}
+@keyframes execution-sheen {
+  from {
+    background-position: 100% center;
+  }
+  75%,
+  to {
+    background-position: 0% center;
+  }
 }
 .step-state[data-state="stopped"] {
   background: transparent;
@@ -846,6 +922,108 @@ button.quiet.reference-label {
 }
 .references .remove-reference {
   padding: 0 4px;
+}
+.references li[data-kind="image"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.image-reference {
+  position: relative;
+  width: 132px;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.image-reference[data-expanded="true"] {
+  width: min(320px, 100%);
+}
+.image-reference-image {
+  display: block;
+  width: 100%;
+  height: clamp(72px, 20vh, 118px);
+  object-fit: cover;
+  background: var(--canvas);
+}
+.image-reference[data-expanded="true"] .image-reference-image {
+  height: auto;
+  max-height: 42vh;
+  object-fit: contain;
+}
+.image-reference-placeholder {
+  display: grid;
+  place-items: center;
+  height: clamp(72px, 20vh, 118px);
+  color: var(--muted);
+}
+.image-reference-placeholder .icon {
+  width: 22px;
+  height: 22px;
+}
+.image-reference .remove-reference {
+  position: absolute;
+  top: 5px;
+  inset-inline-end: 5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--vscode-errorForeground);
+  background: color-mix(in srgb, var(--canvas) 72%, transparent);
+  font-size: 0.95em;
+  line-height: 1;
+  backdrop-filter: blur(4px);
+}
+.image-reference .remove-reference:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.image-reference .image-reference-caption {
+  position: absolute;
+  inset-inline: 5px;
+  bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--canvas) 78%, transparent);
+  font-size: 0.82em;
+  text-align: start;
+  backdrop-filter: blur(4px);
+}
+.image-reference .image-reference-caption:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.image-reference .image-reference-caption .reference-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-reference .image-reference-caption .i-chevron {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  transition: transform 120ms ease;
+}
+.image-reference .image-reference-caption[aria-expanded="true"] .i-chevron {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-reference .image-reference-caption .i-chevron {
+    transition: none;
+  }
 }
 .diagnostic-preview {
   min-width: 0;

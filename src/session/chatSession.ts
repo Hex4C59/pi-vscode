@@ -99,6 +99,7 @@ export interface ChatSessionOptions {
 /** 一个窗口保留一段 Pi 会话，侧栏重新加载时从这里恢复。 */
 export class ChatSession {
   private connection?: AgentConnection;
+  private connecting?: Promise<void>;
   private exiting = Promise.resolve();
   private exitPending = false;
   private connectionRevision = 0;
@@ -151,15 +152,19 @@ export class ChatSession {
   }
 
   /** 等连接就绪后再允许发送消息，并恢复 Pi 的当前历史。 */
-  async connect() {
-    if (!this.options.openPort || this.connection || this.status.phase === "starting") return;
+  connect(): Promise<void> {
+    if (!this.options.openPort) return Promise.resolve();
+    return (this.connecting ??= this.startConnection(this.options.openPort));
+  }
+
+  private async startConnection(openPort: NonNullable<ChatSessionOptions["openPort"]>) {
     const revision = this.connectionRevision;
     this.status.startupDiagnostic = undefined;
     this.setPhase("starting");
     if (this.exitPending) await this.exiting;
     if (revision !== this.connectionRevision) return;
     const requested = this.target;
-    const port = this.options.openPort(this.target, this.status.permissions.selected);
+    const port = openPort(this.target, this.status.permissions.selected);
     const connection = port.open((event) => {
       if (this.connection === connection) this.onEvent(connection, event);
     });
@@ -482,6 +487,7 @@ export class ChatSession {
   /** 先断开会话对旧连接的引用，再让子进程退出。 */
   dispose() {
     this.connectionRevision++;
+    this.connecting = undefined;
     this.stoppingApprovals = undefined;
     this.status.permissions = { selected: this.status.permissions.selected };
     const connection = this.connection;

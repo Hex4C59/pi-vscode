@@ -134,6 +134,12 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
         );
       },
       readSelection: () => readSelection(this.editor),
+      openFile: async ({ file, line }) => {
+        const position = line && line > 0 ? new vscode.Position(line - 1, 0) : undefined;
+        await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), {
+          ...(position ? { selection: new vscode.Range(position, position) } : {}),
+        });
+      },
       openSelection: async ({ file, start, end }) => {
         const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
         const range = new vscode.Range(start.line, start.character, end.line, end.character);

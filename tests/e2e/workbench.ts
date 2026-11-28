@@ -474,6 +474,52 @@ export function workbench(cdp: Cdp, page: string) {
     );
   }
 
+  function editorTitlePiAction() {
+    return until("编辑器标题栏显示 Pi 图标", () =>
+      main<
+        | {
+            text: string;
+            width: number;
+            height: number;
+            backgroundImage: string;
+            maskImage: string;
+          }
+        | undefined
+      >(`(() => {
+        const action = [...document.querySelectorAll('.part.editor .action-label')]
+          .find(el => [el.getAttribute('aria-label'), el.getAttribute('title')]
+            .some(label => label?.includes('Pi: 打开侧栏')));
+        if (!action?.checkVisibility()) return;
+        const box = action.getBoundingClientRect();
+        const style = getComputedStyle(action);
+        return {
+          text: action.textContent?.trim() ?? '',
+          width: box.width,
+          height: box.height,
+          backgroundImage: style.backgroundImage,
+          maskImage: style.maskImage,
+        };
+      })()`),
+    );
+  }
+
+  async function clickEditorTitlePiAction() {
+    const location = await until("可点击编辑器标题栏的 Pi 图标", () =>
+      main<{ x: number; y: number } | undefined>(`(() => {
+        const action = [...document.querySelectorAll('.part.editor .action-label')]
+          .find(el => [el.getAttribute('aria-label'), el.getAttribute('title')]
+            .some(label => label?.includes('Pi: 打开侧栏')));
+        if (!action?.checkVisibility()) return;
+        const box = action.getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      })()`),
+    );
+    await mouse(location.x, location.y);
+    await until("Pi 辅助侧栏重新打开", () =>
+      main<boolean>(`document.querySelector('${secondary}')?.checkVisibility() ?? false`),
+    );
+  }
+
   return {
     /** 展开附加工具菜单，再点击具体菜单项。 */
     async chooseContextTool(
@@ -524,6 +570,12 @@ export function workbench(cdp: Cdp, page: string) {
       await until(`Webview 已切换到 ${theme}`, () => view(`d.body.classList.contains('${kind}')`));
     },
     view,
+    editorTitlePiAction,
+    clickEditorTitlePiAction,
+    activeEditorLabel: () =>
+      main<string>(
+        `document.querySelector('.part.editor .tab.active .label-name')?.textContent ?? ''`,
+      ),
     focusEditorLine,
     /** 读取 Monaco 错误标记，等语言服务完成检查后再操作侧栏。 */
     hasEditorError: () => main<boolean>(`!!document.querySelector('.part.editor .squiggly-error')`),

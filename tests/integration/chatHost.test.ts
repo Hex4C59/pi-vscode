@@ -40,13 +40,19 @@ test("HOST-01 只接受合法动作并把快照交给页面", async () => {
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => undefined,
+    openFile: async () => {},
     openWritePreview: async () => {},
   });
   const first: HostToWebview[] = [];
   const binding = host.bind((message) => first.push(message));
 
   try {
+    expect(fixture.connections).toHaveLength(1);
+    expect(first).toEqual([]);
     binding.receive({ type: "ready" });
+    expect(first[0]).toMatchObject({ type: "snapshot", status: { phase: "starting" } });
+    binding.receive({ type: "ready" });
+    expect(fixture.connections).toHaveLength(1);
     fixture.connections[0]!.resolveState();
     await new Promise((resolve) => setImmediate(resolve));
     fixture.connections[0]!.resolveEntries();

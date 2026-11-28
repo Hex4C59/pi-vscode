@@ -55,6 +55,15 @@ function draftText(ui: Ui) {
   return ui.view<string>("d.querySelector('#prompt').value");
 }
 
+function previewLoaded(ui: Ui) {
+  return ui.view<boolean>(
+    `(() => {
+      const image = d.querySelector('#references [data-kind="image"] img');
+      return Boolean(image && image.complete && image.naturalWidth > 0);
+    })()`,
+  );
+}
+
 async function chooseImage(ui: Ui, file: string) {
   await ui.chooseContextTool(pickerButton);
   await ui.typeInInputBox(file);
@@ -63,6 +72,7 @@ async function chooseImage(ui: Ui, file: string) {
     const labels = await imageLabels(ui);
     return labels.length === 1 && labels[0] === basename(file);
   });
+  await until(`${basename(file)} 缩略图已加载`, () => previewLoaded(ui));
 }
 
 scenario(

@@ -161,6 +161,8 @@ export type HostToWebview =
   | ({ type: "paste_image_result"; requestId: string; scopeId: string } & (
       { ok: true; reference: SidebarImageReference } | { ok: false; error: string }
     ))
+  /** 图片预览；成功时是页面可直接显示的 data URL。 */
+  | { type: "image_preview_result"; id: string; preview?: string; error?: string }
   | ({ type: "file_search_result"; requestId: string; scopeId: string } & (
       { items: SidebarFileReference[]; error?: never } | { error: string; items?: never }
     ))
@@ -199,9 +201,12 @@ export type WebviewToHost =
       bytes: ArrayBuffer;
       retainedImageId?: string;
     }
+  /** 按引用标识取回图片预览；预览只存在页面内存，不随草稿保存。 */
+  | { type: "image_preview"; id: string }
   | { type: "attach_diagnostic"; requestId: string; scopeId: string }
   | { type: "search_files"; requestId: string; scopeId: string; query: string }
   | { type: "search_commands"; requestId: string; sessionId: string; query: string }
+  | { type: "open_workspace_file"; path: string }
   | { type: "open_reference"; id: string }
   | { type: "dialog"; id: string; value: string | boolean | null }
   | { type: "open_write_preview"; id: string }

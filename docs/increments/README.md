@@ -18,8 +18,9 @@
 | 014 | sidebar-redesign | done | 重设计会话栏、对话与输入区，整合上下文菜单并适配窄栏。 |
 | 015 | execution-view | done | 相邻工具调用合并为执行记录，收起时看进度和失败数，展开后逐步排查。 |
 | 016 | composer-model-picker | in-progress | 从模型按钮打开紧凑浮窗，展开标题切换会话模型，拖动三色滑块预览档位并在松手时提交，保留草稿和附件。 |
+| 017 | image-preview | done | 图片附件在引用区显示为缩略图卡片，支持展开、收起和移除，页面重开后重新取预览。 |
 
-**下一个可用编号：017**
+**下一个可用编号：018**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

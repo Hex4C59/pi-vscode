@@ -2,7 +2,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import type { SidebarDiagnosticReference } from "../../src/contracts/sidebar";
+import type { SidebarReference } from "../../src/contracts/sidebar";
 import { ChatApp } from "../../src/webview/chatApp";
 import { shouldSubmit } from "../../src/webview/composer";
 
@@ -16,7 +16,7 @@ test("COMPOSER-P01 Enter 提交，Shift+Enter 和输入法组词不提交", () =
   expect(shouldSubmit({ ...base, key: "a" })).toBe(false);
 });
 
-function renderDraft(references: SidebarDiagnosticReference[]) {
+function renderDraft(references: SidebarReference[]) {
   return renderToStaticMarkup(
     createElement(ChatApp, {
       api: {
@@ -48,6 +48,15 @@ test("COMPOSER-VIEW 添加菜单、权限和发送操作归于同一个输入区
   ])
     expect(form).toContain(`id="${id}"`);
   expect(form).toMatch(/id="context-options"[^>]*popover="auto"/);
+});
+
+test("IMAGE-VIEW 图片引用显示为带文件名和移除按钮的预览卡片", () => {
+  const html = renderDraft([{ kind: "image", id: "image", name: "截图.png" }]);
+  expect(html).toContain('data-kind="image"');
+  expect(html).toContain("image-reference");
+  expect(html).toContain("image-reference-placeholder");
+  expect(html).toContain("截图.png");
+  expect(html).toContain('aria-label="移除引用 截图.png"');
 });
 
 test.each([

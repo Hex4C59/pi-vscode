@@ -21,8 +21,17 @@ function tool(
   };
 }
 function render(entries: SidebarEntry[]) {
-  return renderToStaticMarkup(createElement(TranscriptView, { entries }));
+  return renderToStaticMarkup(createElement(TranscriptView, { entries, onOpenFile: () => {} }));
 }
+
+test("长会话首屏展示最近记录，提供更早记录入口", () => {
+  const html = render(
+    Array.from({ length: 480 }, (_, id) => ({ id, kind: "user", text: `消息-${id}` })),
+  );
+  expect(html).toContain("加载更早的记录");
+  expect(html).not.toContain(">消息-0<");
+  expect(html).toContain(">消息-479<");
+});
 
 test("EXEC-01 连续操作默认收起，失败数、命令和文件可查", () => {
   const html = render([

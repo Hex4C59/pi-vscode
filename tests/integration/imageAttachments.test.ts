@@ -46,6 +46,7 @@ async function fixture() {
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},
+    openFile: async () => {},
     openWritePreview: async () => {},
     showInputBox: async () => undefined,
     showQuickPick: async () => undefined,
@@ -79,6 +80,13 @@ async function fixture() {
       pick();
       await vi.waitFor(() => expect(images(), "选择后应收到图片标签").toHaveLength(count + 1));
       return images().at(-1)!;
+    },
+    async preview(id: string) {
+      const replies = () => messages.filter((message) => message.type === "image_preview_result");
+      const count = replies().length;
+      binding.receive({ type: "image_preview", id });
+      await vi.waitFor(() => expect(replies(), "应收到图片预览结果").toHaveLength(count + 1));
+      return replies().at(-1)!;
     },
     async cancelPicker() {
       chosen = undefined;
@@ -201,6 +209,32 @@ test("IMAGE-03 5 MiB 的 JPEG 以文件头识别并完整发送", async () => {
         images: [{ type: "image", mimeType: "image/jpeg", data: bytes.toString("base64") }],
       },
     ]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("IMAGE-04 页面按引用取回预览，文件更新后重新读取", async () => {
+  const f = await fixture();
+  try {
+    const { reference } = await f.addImage();
+    expect(await f.preview(reference.id)).toEqual({
+      type: "image_preview_result",
+      id: reference.id,
+      preview: `data:image/png;base64,${pixelPng().toString("base64")}`,
+    });
+    const updated = pixelPng(19, 83, 121);
+    await writeFile(f.path, updated);
+    expect(await f.preview(reference.id)).toMatchObject({
+      preview: `data:image/png;base64,${updated.toString("base64")}`,
+    });
+    await unlink(f.path);
+    expect(await f.preview(reference.id)).toMatchObject({
+      error: expect.stringContaining("截图.png：文件已删除"),
+    });
+    expect(await f.preview("unknown")).toMatchObject({
+      error: expect.stringContaining("引用已失效"),
+    });
   } finally {
     await f.close();
   }

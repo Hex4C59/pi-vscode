@@ -71,6 +71,15 @@ export async function startFakeModel() {
       res.end("data: [DONE]\n\n");
       return;
     }
+    if (last.role === "user" && text.startsWith("E2E 文件链接 ")) {
+      const screenshot = text.slice("E2E 文件链接 ".length).replaceAll("\\", "/");
+      send({
+        content: `[实际侧栏截图](<${screenshot}>) · [验证报告](results/report.json) · [外部网页](https://example.org)`,
+      });
+      send({}, "stop");
+      res.end("data: [DONE]\n\n");
+      return;
+    }
     if (last.role === "user" && text.includes("E2E 慢速回复")) {
       send({ content: slowText });
       res.once("close", () => {

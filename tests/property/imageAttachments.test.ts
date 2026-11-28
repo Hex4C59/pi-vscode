@@ -71,6 +71,46 @@ test("IMAGE-P01 图片载荷保留原始字节，文字引用按选择次序组�
   }
 });
 
+test("IMAGE-P03 缩略图只跟随仍在引用里的图片，换图、移除、切换作用域和成功回执后释放", () => {
+  fc.assert(
+    fc.property(word, fc.constantFrom("replace", "remove", "scope", "accept"), (body, change) => {
+      const preview = "data:image/png;base64,AA==";
+      let state = createSidebarState(`问题${body}`, scope, [first]);
+      state = sidebarReducer(state, { type: "image_preview_result", id: first.id, preview });
+      expect(state.imagePreviews).toEqual({ [first.id]: preview });
+      if (change === "replace")
+        state = sidebarReducer(state, {
+          type: "image_added",
+          scopeId: scope,
+          reference: second,
+        });
+      if (change === "remove")
+        state = sidebarReducer(state, { type: "remove_reference", id: first.id });
+      if (change === "scope")
+        state = sidebarReducer(state, { type: "reference_scope", scopeId: "images-b" });
+      if (change === "accept") {
+        state = sidebarReducer(state, { type: "submit", requestId: "sent" });
+        state = sidebarReducer(state, {
+          type: "prompt_result",
+          requestId: "sent",
+          accepted: true,
+        });
+      }
+      const imageIds = state.references.filter(({ kind }) => kind === "image").map(({ id }) => id);
+      expect(Object.keys(state.imagePreviews).every((id) => imageIds.includes(id))).toBe(true);
+      expect(state.imagePreviews[first.id]).toBeUndefined();
+      // 迟到的预览结果不能为已经不存在的引用恢复缩略图。
+      const late = sidebarReducer(state, {
+        type: "image_preview_result",
+        id: first.id,
+        preview,
+      });
+      expect(late.imagePreviews[first.id]).toBeUndefined();
+    }),
+    settings,
+  );
+});
+
 test("IMAGE-P02 当前宿主签发的图片才可替换，匹配且未编辑的成功回执才清理", () => {
   fc.assert(
     fc.property(

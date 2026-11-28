@@ -55,6 +55,7 @@ test("APPROVAL-P01 预览与应答只作用于当前有效请求", async () => {
           readSelection: () => undefined,
           openSelection: async () => {},
           openPiTerminal: () => {},
+          openFile: async () => {},
           openWritePreview: async (id: string, preview: unknown) => {
             opened.push({ id, preview });
           },

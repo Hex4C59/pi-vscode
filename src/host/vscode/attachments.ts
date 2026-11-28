@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   maxImageBytes,
   maxReferences,
@@ -45,6 +45,8 @@ export interface Attachments {
   addDiagnostic(snapshot: DiagnosticSnapshot): Promise<SidebarDiagnosticReference>;
   addImage(file: string): Promise<SidebarImageReference>;
   addPastedImage(bytes: ArrayBuffer, retainedImageId?: string): SidebarImageReference;
+  imagePreview(id: string): Promise<string>;
+  resolveFileLink(link: string): Promise<{ file: string; line?: number }>;
   locateSelection(id: string): Promise<SelectionLocation>;
   preparePrompt(text: string, referenceIds: string[]): Promise<PreparedPrompt>;
 }
@@ -105,6 +107,10 @@ function imageContent(bytes: Buffer): AgentImage {
   else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) mimeType = "image/jpeg";
   else throw new Error("请使用 PNG 或 JPEG 图片");
   return { type: "image", mimeType, data: bytes.toString("base64") };
+}
+
+function imageDataUrl(image: AgentImage) {
+  return `data:${image.mimeType};base64,${image.data}`;
 }
 
 async function readImage(image: StoredImage): Promise<AgentImage> {
@@ -173,6 +179,23 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
 
   return {
     scopeId: randomUUID(),
+    async resolveFileLink(link) {
+      const path = decodeURIComponent(link);
+      const suffix = /:(\d+)$/.exec(path);
+      const filename = suffix ? path.slice(0, suffix.index) : path;
+      if (
+        !filename ||
+        /^[/\\]{2}/.test(filename) ||
+        (/^[a-z][a-z\d+.-]*:/i.test(filename) && !/^[a-z]:[/\\]/i.test(filename)) ||
+        filename.includes("\0")
+      )
+        throw new Error("请选择当前工作区内的文件。");
+      const file = resolve(root, filename);
+      if (!childPath(root, file) || !owns(file)) throw new Error("目标不在 Pi 使用的工作区内。");
+      const target = await checkTarget(file, await rootOnDisk());
+      if (!(await stat(target)).isFile()) throw new Error("链接目标不是普通文件。");
+      return { file: target, ...(suffix ? { line: Number(suffix[1]) } : {}) };
+    },
     /** 先筛选并排序路径，只为这次交付的候选签发标识。 */
     async search(query, signal) {
       signal.throwIfAborted();
@@ -260,6 +283,14 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
       }
       pastedImages.set(reference.id, { ...reference, content });
       return reference;
+    },
+    /** 按签发标识取回预览；文件图片读当前磁盘内容，剪贴板图片用保存的快照。 */
+    async imagePreview(id) {
+      const pasted = pastedImages.get(id);
+      if (pasted) return imageDataUrl(pasted.content);
+      const reference = byId.get(id);
+      if (reference?.kind !== "image") throw new Error("图片引用已失效，请重新添加。");
+      return imageDataUrl(await readImage(reference));
     },
     /** 仅允许打开已签发且仍属于当前工作区的选区位置。 */
     async locateSelection(id) {

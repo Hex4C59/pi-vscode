@@ -1,6 +1,6 @@
 // 粘贴截图集成用例：验证页面消息、宿主校验和保留的图片字节。
 import { tmpdir } from "node:os";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { HostToWebview, WebviewToHost } from "../../src/contracts/sidebar";
 import { createAttachments } from "../../src/host/vscode/attachments";
 import { createChatHost } from "../../src/host/vscode/chatBridge";
@@ -29,6 +29,7 @@ function fixture() {
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},
+    openFile: async () => {},
     openWritePreview: async () => {},
     showInputBox: async () => undefined,
     showQuickPick: async () => undefined,
@@ -53,6 +54,13 @@ function page(f: ReturnType<typeof fixture>) {
         retainedImageId,
       } as unknown as WebviewToHost);
       return results().find((result) => result.requestId === requestId);
+    },
+    async preview(id: string) {
+      const replies = () => messages.filter((message) => message.type === "image_preview_result");
+      const count = replies().length;
+      binding.receive({ type: "image_preview", id });
+      await vi.waitFor(() => expect(replies(), "应收到图片预览结果").toHaveLength(count + 1));
+      return replies().at(-1)!;
     },
   };
 }
@@ -85,6 +93,12 @@ test("PASTE-01 宿主签发快照并只回发起页，格式或大小错误保�
     });
     expect(other.results()).toEqual([]);
     new Uint8Array(bytes).fill(0);
+    // 预览读的是粘贴时保存的快照，不随调用方改动的字节变化。
+    expect(await origin.preview(id)).toEqual({
+      type: "image_preview_result",
+      id,
+      preview: `data:image/png;base64,${png.toString("base64")}`,
+    });
     expect(origin.paste("bad-binary", [1, 2], id)).toMatchObject({ ok: false });
     expect(origin.paste("bad-format", bytes, id)).toMatchObject({
       ok: false,
