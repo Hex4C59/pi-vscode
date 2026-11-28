@@ -56,7 +56,7 @@ function draftText(ui: Ui) {
 }
 
 async function chooseImage(ui: Ui, file: string) {
-  await ui.click(pickerButton);
+  await ui.chooseContextTool(pickerButton);
   await ui.typeInInputBox(file);
   await ui.selectQuickPick(basename(file));
   await until(`显示 ${basename(file)} 图片附件`, async () => {
@@ -78,7 +78,7 @@ scenario(
     await step("选择工作区外的图片并取消下一次选择", async () => {
       await ui.replaceDraft(question);
       await chooseImage(ui, outside);
-      await ui.click(pickerButton);
+      await ui.chooseContextTool(pickerButton);
       await until("文件选择器可取消", ui.quickPickOpen);
       await ui.cancelInputBox();
       await until("已取消文件选择", async () => !(await ui.quickPickOpen()));
@@ -168,6 +168,7 @@ scenario(
     });
 
     await step("切到图片模型，删除图片后确认读取错误", async () => {
+      await ui.openSettings();
       await ui.selectModel(`e2e/${imageModel}`);
       await ui.backToChat();
       await ui.waitForModel();

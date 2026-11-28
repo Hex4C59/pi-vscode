@@ -62,9 +62,15 @@ export function workbench(cdp: Cdp, page: string) {
     windowsVirtualKeyCode: number,
     modifiers = 0,
     session = page,
+    text?: string,
   ) {
     const args = { key, code, windowsVirtualKeyCode, modifiers };
-    await cdp.command("Input.dispatchKeyEvent", { ...args, type: "rawKeyDown" }, session);
+    // Chromium 用带文本的按下事件触发原生按钮和输入框的 Enter 默认动作。
+    await cdp.command(
+      "Input.dispatchKeyEvent",
+      { ...args, type: text ? "keyDown" : "rawKeyDown", text },
+      session,
+    );
     await cdp.command("Input.dispatchKeyEvent", { ...args, type: "keyUp" }, session);
   }
 
@@ -266,7 +272,6 @@ export function workbench(cdp: Cdp, page: string) {
 
   /** 从 Settings 选择模型并等 Pi 确认值更新。 */
   async function selectModel(model = "e2e/fixture") {
-    await openSettings();
     const [provider, ...rest] = model.split("/");
     await view(
       `(() => { const el = d.querySelector('#settings-model-select');
@@ -470,6 +475,54 @@ export function workbench(cdp: Cdp, page: string) {
   }
 
   return {
+    /** 展开附加工具菜单，再点击具体菜单项。 */
+    async chooseContextTool(
+      selector: "#attach" | "#attach-image" | "#attach-diagnostic" | "#command",
+    ) {
+      await locateClick("#context-toggle");
+      await locateClick(selector);
+    },
+    /** 拖动辅助侧栏与编辑区之间的分隔线，以 Webview 的实际视口宽度为准。 */
+    async resizeSidebar(width: number) {
+      const current = await view<number>("d.defaultView.innerWidth");
+      if (current === width) return;
+      const { x, y, onRight } = await main<{ x: number; y: number; onRight: boolean }>(`(() => {
+        const bar = document.querySelector('${secondary}').getBoundingClientRect();
+        const onRight = bar.left > document.querySelector('.part.editor').getBoundingClientRect().left;
+        const edge = onRight ? bar.left : bar.right;
+        const sash = [...document.querySelectorAll('.monaco-sash.vertical:not(.disabled)')]
+          .map(el => el.getBoundingClientRect())
+          .find(box => box.height > 100 && box.left <= edge && box.right >= edge);
+        if (!sash) throw new Error('辅助侧栏分隔线不可见');
+        return { x: sash.x + sash.width / 2, y: sash.y + sash.height / 2, onRight };
+      })()`);
+      const end = x + (onRight ? current - width : width - current);
+      const drag = (type: string, x: number, buttons: number) =>
+        cdp.command(
+          "Input.dispatchMouseEvent",
+          { type, x, y, button: "left", buttons, clickCount: 1 },
+          page,
+        );
+      await drag("mousePressed", x, 1);
+      await drag("mouseMoved", end, 1);
+      await drag("mouseReleased", end, 0);
+      await until(
+        `侧栏实际视口宽度达到 ${width}px`,
+        async () => (await view<number>("d.defaultView.innerWidth")) === width,
+      );
+    },
+    /** 从工作台读取辅助侧栏边界，供桌面截图裁切。 */
+    sidebarBounds: () =>
+      main<{ x: number; y: number; width: number; height: number }>(
+        `document.querySelector('${secondary}').getBoundingClientRect().toJSON()`,
+      ),
+    /** 用工作台内置的主题选择器切换真实颜色主题。 */
+    async setColorTheme(theme: "Dark Modern" | "Light Modern") {
+      await quickPick("Preferences: Color Theme", "Color Theme");
+      await chooseQuickPick(theme);
+      const kind = theme === "Dark Modern" ? "vscode-dark" : "vscode-light";
+      await until(`Webview 已切换到 ${theme}`, () => view(`d.body.classList.contains('${kind}')`));
+    },
     view,
     focusEditorLine,
     /** 读取 Monaco 错误标记，等语言服务完成检查后再操作侧栏。 */
@@ -636,17 +689,8 @@ export function workbench(cdp: Cdp, page: string) {
       );
     },
     endOfDraft: () => key("End", "End", 35, 2, paneSession()),
-    enter: () => key("Enter", "Enter", 13, 0, paneSession()),
-    async shiftEnter() {
-      const args = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 8 };
-      // 带文本的按键才会触发输入框默认的换行。
-      await cdp.command(
-        "Input.dispatchKeyEvent",
-        { ...args, type: "keyDown", text: "\r" },
-        paneSession(),
-      );
-      await cdp.command("Input.dispatchKeyEvent", { ...args, type: "keyUp" }, paneSession());
-    },
+    enter: () => key("Enter", "Enter", 13, 0, paneSession(), "\r"),
+    shiftEnter: () => key("Enter", "Enter", 13, 8, paneSession(), "\r"),
     arrowLeft: () => key("ArrowLeft", "ArrowLeft", 37, 0, paneSession()),
     arrowDown: () => key("ArrowDown", "ArrowDown", 40, 0, paneSession()),
     arrowUp: () => key("ArrowUp", "ArrowUp", 38, 0, paneSession()),

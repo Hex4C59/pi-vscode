@@ -38,7 +38,7 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | [src/webview/main.tsx](src/webview/main.tsx)、[chatApp.tsx](src/webview/chatApp.tsx) | 取一次 Webview API，用 `createRoot` 挂载，组合会话、记录、设置和输入区。 |
 | [src/webview/sidebarState.ts](src/webview/sidebarState.ts)、[useSidebar.ts](src/webview/useSidebar.ts) | 按 ID 合并记录、推进草稿版本、按请求匹配回执。先装监听再发 ready。 |
 | [src/webview/composer.tsx](src/webview/composer.tsx)、[commandQuery.ts](src/webview/commandQuery.ts)、[fileReferenceQuery.ts](src/webview/fileReferenceQuery.ts) | 定位光标处的 `/` 命令和 `@` 文件查询，共用候选交互，处理截图粘贴、运行中的插话与追加模式、队列区、选区跳转、引用移除和输入法。 [侧栏样式](media/chat.css) |
-| [src/webview/transcriptView.tsx](src/webview/transcriptView.tsx)、[dialogView.tsx](src/webview/dialogView.tsx) | 渲染净化后的 Markdown、工具卡片与待答提示。 |
+| [src/webview/transcript/transcriptView.tsx](src/webview/transcript/transcriptView.tsx)、[dialogView.tsx](src/webview/dialogView.tsx) | 渲染净化后的 Markdown、工具卡片与待答提示。 |
 | [src/webview/permissionPicker.tsx](src/webview/permissionPicker.tsx) | 在输入区显示所选与生效权限，空闲时可切换。 |
 | [src/webview/sessionPicker.tsx](src/webview/sessionPicker.tsx)、[settingsView.tsx](src/webview/settingsView.tsx) | 顶部会话控件与设置页；操作用性来自会话状态。 |
 

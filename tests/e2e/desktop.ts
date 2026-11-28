@@ -232,12 +232,20 @@ export async function createDesktop(options: DesktopOptions = {}) {
       return { cdp, page };
     },
     /** 截当前工作台画面，供人工核对侧栏和终端界面。 */
-    async screenshot(directory: string, name: string) {
+    async screenshot(
+      directory: string,
+      name: string,
+      clip?: { x: number; y: number; width: number; height: number },
+    ) {
       if (!cdp) throw new Error("编辑器尚未启动");
       await mkdir(directory, { recursive: true });
       const { data } = await cdp.command<{ data: string }>(
         "Page.captureScreenshot",
-        { format: "png", fromSurface: true },
+        {
+          format: "png",
+          fromSurface: true,
+          clip: clip && { x: clip.x, y: clip.y, width: clip.width, height: clip.height, scale: 1 },
+        },
         await currentPage(),
       );
       await writeFile(join(directory, name), Buffer.from(data, "base64"));

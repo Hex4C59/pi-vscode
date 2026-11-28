@@ -1,5 +1,5 @@
 // 输入区：处理候选、提问和截图粘贴，保留浏览器的文本编辑操作。
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { referenceLabel, type SidebarCommand, type SidebarReference } from "../contracts/sidebar";
 import {
   completeCommand,
@@ -27,6 +27,9 @@ export function shouldSubmit(event: {
 }
 
 type ComposerProps = {
+  contextActions?: ReactNode;
+  permission?: ReactNode;
+  modelPicker?: ReactNode;
   draft: string;
   canSend: boolean;
   canStop: boolean;
@@ -64,6 +67,9 @@ type Candidate = { id: string; label: string; command?: SidebarCommand };
 
 /** 草稿和引用由页面状态持有，焦点与高亮留在输入区。 */
 export function Composer({
+  contextActions,
+  permission,
+  modelPicker,
   draft,
   canSend,
   canStop,
@@ -285,7 +291,7 @@ export function Composer({
           aria-autocomplete="list"
           aria-controls={search ? listId : undefined}
           aria-activedescendant={activeId}
-          placeholder="描述任务，输入 @ 引用文件，输入 / 查找命令…"
+          placeholder="描述任务，@ 引用文件，/ 选择命令"
           value={draft}
           onPaste={(event) => {
             const images = Array.from(event.clipboardData.files).filter(({ type }) =>
@@ -357,6 +363,9 @@ export function Composer({
         </div>
       ) : null}
       <div className="actions">
+        {contextActions}
+        {modelPicker}
+        {permission}
         {canEnqueue ? (
           <div id="queue-mode" className="queue-mode" role="group" aria-label="运行中提交方式">
             <button
@@ -377,16 +386,26 @@ export function Composer({
             </button>
           </div>
         ) : null}
-        <button id="stop" type="button" hidden={!canStop} onClick={onStop}>
-          停止
+        <button
+          id="stop"
+          className="submit-action"
+          title="停止"
+          aria-label="停止"
+          type="button"
+          hidden={!canStop}
+          onClick={onStop}
+        >
+          <span className="icon i-stop" aria-hidden="true" />
         </button>
         <button
           id="send"
+          className="submit-action"
+          aria-label={canEnqueue ? (queueMode === "steer" ? "插话" : "追加") : "发送"}
           type="submit"
           title="Enter 发送 · Shift+Enter 换行"
           disabled={!sendEnabled}
         >
-          {canEnqueue ? (queueMode === "steer" ? "插话" : "追加") : "发送"}
+          <span className="icon i-send" aria-hidden="true" />
         </button>
       </div>
     </form>

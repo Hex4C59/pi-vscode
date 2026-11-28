@@ -15,8 +15,11 @@
 | 011 | tool-permissions | done | 只读、改动前确认与自动执行，空闲切换后接续同一会话。 |
 | 012 | editor-diagnostic-references | done | 从光标所在行选择错误、警告、信息或提示，将诊断原文和添加时的代码随提问发送。 |
 | 013 | pr-observation | done | 在 PR 更新时检查候选提交并汇总观察结果。 |
+| 014 | sidebar-redesign | done | 重设计会话栏、对话与输入区，整合上下文菜单并适配窄栏。 |
+| 015 | execution-view | done | 相邻工具调用合并为执行记录，收起时看进度和失败数，展开后逐步排查。 |
+| 016 | composer-model-picker | in-progress | 从模型按钮打开紧凑浮窗，展开标题切换会话模型，拖动三色滑块预览档位并在松手时提交，保留草稿和附件。 |
 
-**下一个可用编号：014**
+**下一个可用编号：017**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

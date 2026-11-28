@@ -28,10 +28,26 @@ function renderDraft(references: SidebarDiagnosticReference[]) {
   );
 }
 
-test("DIAGNOSTIC-VIEW 添加诊断按钮与编辑器选区按钮同时可见", () => {
+test("COMPOSER-VIEW 添加菜单、权限和发送操作归于同一个输入区", () => {
   const html = renderDraft([]);
-  expect(html).toContain('id="attach"');
-  expect(html).toMatch(/<button[^>]*id="attach-diagnostic"[^>]*>＋ 诊断<\/button>/);
+  const form = html.match(/<form[^>]*id="composer"[\s\S]*?<\/form>/)?.[0] ?? "";
+  for (const id of [
+    "context-toggle",
+    "context-options",
+    "attach",
+    "attach-diagnostic",
+    "attach-image",
+    "command",
+    "permission-mode",
+    "model-effort-trigger",
+    "model-popover",
+    "model-current",
+    "model-list",
+    "thinking-slider",
+    "send",
+  ])
+    expect(form).toContain(`id="${id}"`);
+  expect(form).toMatch(/id="context-options"[^>]*popover="auto"/);
 });
 
 test.each([

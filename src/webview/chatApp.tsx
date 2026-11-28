@@ -3,13 +3,15 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { maxImageBytes, type SidebarModel, type WebviewToHost } from "../contracts/sidebar";
 import type { CommandQuery } from "./commandQuery";
 import { Composer } from "./composer";
+import { ContextMenu } from "./contextMenu";
 import { DialogView } from "./dialogView";
 import type { FileReferenceQuery } from "./fileReferenceQuery";
+import { ModelPicker } from "./modelPicker";
 import { PermissionPicker } from "./permissionPicker";
 import { SessionPicker } from "./sessionPicker";
 import { SettingsView } from "./settingsView";
 import { createSidebarState, sidebarReducer } from "./sidebarState";
-import { TranscriptView } from "./transcriptView";
+import { TranscriptView } from "./transcript/transcriptView";
 import { createSidebarChannel, type SidebarWebviewApi } from "./useSidebar";
 
 const diagnosticText = {
@@ -25,7 +27,8 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   });
   const [showSettings, setShowSettings] = useState(false);
   const [queueMode, setQueueMode] = useState<"steer" | "follow_up">("steer");
-  const [pendingSetting, setPendingSetting] = useState<string | undefined>();
+  const [settingLabel, setPendingSetting] = useState<string>();
+  const pendingSetting = state.settingsRequest ? settingLabel : undefined;
   const nextId = useRef(0);
   const { draft, referenceScope, references, fileSearch, commandSearch, pendingPastedImage } =
     state;
@@ -52,7 +55,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   const requestId = () => `request-${++nextId.current}`;
 
   const submit = () => {
-    if (state.pendingDiagnostic) return;
+    if (state.pendingDiagnostic || state.settingsRequest) return;
     const id = requestId();
     dispatch({ type: "submit", requestId: id });
     // 运行中按当前模式插话或追加，其余情况仍是普通提问。
@@ -129,86 +132,89 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
     send({ type: "set_thinking_level", requestId: startSetting(level), level });
   };
 
-  // 候选或错误到达说明本次设置结算了，解除等待状态。
-  useEffect(() => {
-    if (state.candidates || state.settingsError) setPendingSetting(undefined);
-  }, [state.candidates, state.settingsError]);
-
   const dialog = state.status.dialog;
 
+  const contextActions = (
+    <ContextMenu>
+      <span className="menu-caption">添加到对话</span>
+      <button
+        id="attach"
+        className="quiet"
+        type="button"
+        disabled={!state.status.workspace}
+        onClick={() => send({ type: "attach_selection" })}
+      >
+        编辑器选区
+      </button>
+      <button
+        id="attach-diagnostic"
+        className="quiet"
+        type="button"
+        disabled={!referenceScope || Boolean(state.pendingDiagnostic)}
+        onClick={() => {
+          if (!referenceScope || state.pendingDiagnostic) return;
+          const ticket = { requestId: crypto.randomUUID(), scopeId: referenceScope };
+          dispatch({ type: "diagnostic_start", ...ticket });
+          send({ type: "attach_diagnostic", ...ticket });
+        }}
+      >
+        当前行诊断
+      </button>
+      <button
+        id="attach-image"
+        className="quiet"
+        type="button"
+        disabled={!state.status.workspace || Boolean(pendingPastedImage)}
+        onClick={() => send({ type: "attach_image" })}
+      >
+        本地图片
+      </button>
+      <button
+        id="command"
+        className="quiet"
+        type="button"
+        disabled={!state.status.actions.canPrompt}
+        onClick={() => send({ type: "pick_command" })}
+      >
+        扩展命令
+      </button>
+    </ContextMenu>
+  );
   return (
     <>
-      <SessionPicker
-        status={state.status}
-        onPick={() => send({ type: "pick_session" })}
-        onRename={() => send({ type: "rename_session" })}
-        onNew={() => send({ type: "new_session" })}
-      />
-      <div className="toolbar">
-        <button
-          id="settings-open"
-          className="quiet"
-          type="button"
-          onClick={() => {
-            closeCandidates();
-            setShowSettings(true);
-            readSettings();
-          }}
+      {!showSettings && (
+        <SessionPicker
+          status={state.status}
+          onPick={() => send({ type: "pick_session" })}
+          onRename={() => send({ type: "rename_session" })}
+          onNew={() => send({ type: "new_session" })}
         >
-          Settings
-        </button>
-        <button
-          id="attach"
-          className="quiet"
-          type="button"
-          disabled={!state.status.workspace}
-          onClick={() => send({ type: "attach_selection" })}
-        >
-          ＋ 选区
-        </button>
-        <button
-          id="attach-diagnostic"
-          className="quiet"
-          type="button"
-          disabled={!referenceScope || Boolean(state.pendingDiagnostic)}
-          onClick={() => {
-            if (!referenceScope || state.pendingDiagnostic) return;
-            const ticket = { requestId: crypto.randomUUID(), scopeId: referenceScope };
-            dispatch({ type: "diagnostic_start", ...ticket });
-            send({ type: "attach_diagnostic", ...ticket });
-          }}
-        >
-          ＋ 诊断
-        </button>
-        <button
-          id="attach-image"
-          className="quiet"
-          type="button"
-          disabled={!state.status.workspace || Boolean(pendingPastedImage)}
-          onClick={() => send({ type: "attach_image" })}
-        >
-          ＋ 图片
-        </button>
-        <button
-          id="command"
-          className="quiet"
-          type="button"
-          disabled={!state.status.actions.canPrompt}
-          onClick={() => send({ type: "pick_command" })}
-        >
-          ＋ 命令
-        </button>
-        {state.status.startupDiagnostic ? (
           <button
-            id="open-terminal"
-            className="quiet"
+            id="settings-open"
             type="button"
-            onClick={() => send({ type: "open_pi_terminal" })}
+            className="quiet icon-button"
+            aria-label="设置"
+            title="设置"
+            onClick={() => {
+              closeCandidates();
+              setShowSettings(true);
+              readSettings();
+            }}
           >
-            在 Pi 终端中打开
+            <span className="icon i-settings" aria-hidden="true" />
           </button>
-        ) : null}
-      </div>
+        </SessionPicker>
+      )}
+      {state.status.startupDiagnostic ? (
+        <button
+          id="open-terminal"
+          className="quiet"
+          type="button"
+          onClick={() => send({ type: "open_pi_terminal" })}
+        >
+          在 Pi 终端中打开
+        </button>
+      ) : null}
       {state.status.phase === "offline" && state.status.workspace ? (
         <button id="connect" type="button" onClick={() => send({ type: "connect" })}>
           重连
@@ -254,15 +260,35 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
               dialog ? send({ type: "dialog", id: dialog.id, value }) : undefined
             }
           />
-          <PermissionPicker
-            status={state.status}
-            onChange={(mode) => send({ type: "set_permission_mode", mode })}
-          />
-          {state.pendingDiagnostic ? <div role="status">正在添加诊断…</div> : null}
+          {state.pendingDiagnostic ? (
+            <div className="pending-note" role="status">
+              正在添加诊断…
+            </div>
+          ) : null}
           <Composer
+            contextActions={contextActions}
+            modelPicker={
+              <ModelPicker
+                key={state.status.session?.id}
+                status={state.status}
+                candidates={state.candidates}
+                busy={Boolean(state.settingsRequest)}
+                error={state.settingsError}
+                onRead={readSettings}
+                onModel={changeModel}
+                onLevel={changeLevel}
+              />
+            }
+            permission={
+              <PermissionPicker
+                status={state.status}
+                onChange={(mode) => send({ type: "set_permission_mode", mode })}
+              />
+            }
             draft={draft}
             canSend={
               (state.status.actions.canPrompt || state.status.actions.canEnqueue) &&
+              !state.settingsRequest &&
               !state.pendingPrompt &&
               !state.pendingDiagnostic &&
               !pendingPastedImage

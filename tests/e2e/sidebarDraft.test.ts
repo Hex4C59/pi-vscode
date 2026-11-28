@@ -43,7 +43,7 @@ scenario(
         .some(el => el.textContent.trim() === ${JSON.stringify(expectedNotice)})`);
 
     await step("从命令选择器提交 select 命令", async () => {
-      await ui.click("#command");
+      await ui.chooseContextTool("#command");
       await until("命令选择器已打开", ui.quickPickOpen);
       await ui.filterQuickPick(command);
       await until("筛选出 select 命令", async () => (await ui.quickPickItems()).length === 1);

@@ -391,7 +391,7 @@ scenario(
       bPath = b!.path;
       bBefore = await readFile(bPath, "utf8");
 
-      await ui.click("#command");
+      await ui.chooseContextTool("#command");
       await until("命令选择器打开", ui.quickPickOpen);
       await ui.filterQuickPick(switchCommand);
       await ui.selectQuickPick(switchCommand);

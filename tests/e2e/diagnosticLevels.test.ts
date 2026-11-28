@@ -16,7 +16,7 @@ scenario(
     await step("混合候选显示等级、位置和原文，允许只选择提示", async () => {
       await ui.openEditorFile(file, 5);
       await until("测试提供方已报告诊断", ui.hasEditorError);
-      await ui.click("#attach-diagnostic");
+      await ui.chooseContextTool("#attach-diagnostic");
       await until("诊断选择器列出四项", async () => (await ui.quickPickItems()).length === 4);
       const choices = await ui.quickPickItems();
       expect(choices.map((i) => i.label)).toEqual(labels.map((label) => `${label} · 5:1`));
@@ -33,7 +33,7 @@ scenario(
       const line = i + 1;
       await step(`单独添加${labels[i]}并核对模型请求中的 ${level}`, async () => {
         await ui.focusEditorLine(file, line);
-        await ui.click("#attach-diagnostic");
+        await ui.chooseContextTool("#attach-diagnostic");
         await ui.click("#references summary", `${file}:${line} · ${labels[i]}`);
         expect(
           await ui.view(

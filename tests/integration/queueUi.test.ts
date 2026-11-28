@@ -68,10 +68,10 @@ test("QUEUE-06 运行中显示队列列表和插话、追加切换", () => {
   expect(running).toContain('data-kind="follow_up"');
   expect(running).toContain("先看这里");
   expect(running).toContain("完成后再总结");
-  expect(running).toMatch(/id="send"[^>]*>追加</);
+  expect(running).toMatch(/id="send"[^>]*aria-label="追加"/);
 
   const idle = renderToStaticMarkup(createElement(Composer, composerProps));
   expect(idle).not.toContain('id="queue-mode"');
   expect(idle).not.toContain('id="queue"');
-  expect(idle).toMatch(/id="send"[^>]*>发送</);
+  expect(idle).toMatch(/id="send"[^>]*aria-label="发送"/);
 });

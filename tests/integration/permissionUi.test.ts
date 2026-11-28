@@ -18,7 +18,10 @@ test("PERMISSION-VIEW 输入区显示三种权限和未生效状态", () => {
   expect(html).toContain("只读工具");
   expect(html).toContain("改动前确认");
   expect(html).toContain("自动执行");
-  expect(html).toContain('value="confirm" selected=""');
+  expect(html).toContain('aria-haspopup="menu"');
+  expect(html.match(/role="menuitemradio"/g)).toHaveLength(3);
+  expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+  expect(html).toContain('aria-label="工具权限，改动前确认"');
   expect(html).toContain('id="permission-applied"');
   expect(html).toContain("未生效");
 });

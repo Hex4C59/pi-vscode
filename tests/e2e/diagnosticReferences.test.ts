@@ -52,7 +52,7 @@ scenario(
     });
 
     await step("引用单条诊断，展开查看完整消息和未保存代码", async () => {
-      await ui.click("#attach-diagnostic");
+      await ui.chooseContextTool("#attach-diagnostic");
       await expectDraft(question, [label]);
       await ui.click(`${details} summary`, label);
       await expectPreview();
@@ -102,7 +102,7 @@ scenario(
       await ui.typeInEditor(`${snapshot}\n`);
       await until("TypeScript 再次标出错误", ui.hasEditorError);
       await ui.focusEditorLine(source, 2);
-      await ui.click("#attach-diagnostic");
+      await ui.chooseContextTool("#attach-diagnostic");
       await expectDraft(`${question} `, [file, label]);
       await ui.click(`button[aria-label="移除引用 ${label}"]`);
       await expectDraft(`${question} `, [file]);

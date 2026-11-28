@@ -33,12 +33,19 @@ export function SettingsView({
   const confirmed = status.model;
   const enabled = status.actions.canChangeSettings && !loading && !pending;
   return (
-    <section id="settings" aria-label="Settings">
-      <header className="toolbar">
-        <strong>Settings</strong>
-        <button id="settings-back" className="quiet" type="button" onClick={onClose}>
-          返回对话
+    <section id="settings" aria-label="设置">
+      <header className="settings-heading">
+        <button
+          id="settings-back"
+          className="quiet icon-button"
+          type="button"
+          onClick={onClose}
+          title="返回对话"
+          aria-label="返回对话"
+        >
+          <span className="icon i-back" aria-hidden="true" />
         </button>
+        <h1>设置</h1>
       </header>
       <div className="settings-body">
         <div id="settings-loading" hidden={!loading && !pending}>
@@ -47,7 +54,7 @@ export function SettingsView({
         <p id="settings-error" className="error" hidden={!error}>
           {error}
         </p>
-        <div>
+        <div className="settings-current">
           当前模型：
           <output
             id="settings-model"
@@ -76,8 +83,8 @@ export function SettingsView({
             ))}
           </select>
         </label>
-        <div>
-          推理档位：
+        <div className="settings-current">
+          当前推理档位：
           <output id="settings-thinking-level">{status.thinkingLevel || "—"}</output>
         </div>
         <label>

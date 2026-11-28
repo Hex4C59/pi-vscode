@@ -39,7 +39,7 @@ scenario(
       await ui.typeInEditor(snapshot);
       await expectEditor("Ln 4, Col 1");
       await ui.selectEditorLines(2, "up");
-      await ui.click("#attach");
+      await ui.chooseContextTool("#attach");
       await expectDraft(question, [label]);
       expect(await readFile(join(desktop.workspace, source), "utf8")).toBe(saved);
       expect(desktop.model.requests).toEqual([]);
@@ -49,7 +49,7 @@ scenario(
       const notifications = await ui.recordNotifications();
       await ui.openEditorFile(foreign);
       await ui.selectEditorLines(1, "down");
-      await ui.click("#attach");
+      await ui.chooseContextTool("#attach");
       await until("提示选区须在 Pi 工作区中", async () =>
         (await notifications.read()).some(({ message }) => message.includes("Pi 使用的工作区")),
       );
@@ -62,7 +62,7 @@ scenario(
       await ui.typeInEditor(later);
       await expectEditor("Ln 4, Col 1");
       await ui.selectEditorLines(2, "up");
-      await ui.click("#attach");
+      await ui.chooseContextTool("#attach");
       await expectDraft(question, [label, label]);
       await ui.click(`#references li:last-child button[aria-label="移除引用 ${label}"]`);
       await expectDraft(question, [label]);
@@ -115,7 +115,7 @@ scenario(
     await step("重载窗口后保留草稿文字并清除旧引用", async () => {
       await ui.openEditorFile(source, 2);
       await ui.selectEditorLines(2, "down");
-      await ui.click("#attach");
+      await ui.chooseContextTool("#attach");
       await expectDraft("", [label]);
       await ui.replaceDraft(`${question}@context`);
       await ui.click(fileOption, file);

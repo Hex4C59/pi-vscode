@@ -263,7 +263,7 @@ function deferred<T>() {
 
 **什么行为。** 页面用记录 `id` 做 React `key`，reducer 按 `id` 找到原位置替换，而不是追加。这样同一条工具卡在多次更新时保留 DOM，`<details open>` 的展开状态不会被重置。
 
-**对应代码。** `src/webview/sidebarState.ts` 的 `entry` 分支，`src/webview/transcriptView.tsx` 的 `key={entry.id}`。
+**对应代码。** `src/webview/sidebarState.ts` 的 `entry` 分支，`src/webview/transcript/transcriptView.tsx` 的 `key={entry.id}`。
 
 ## Webview 提问回执绑定到请求
 

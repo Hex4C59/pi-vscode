@@ -49,7 +49,7 @@ import { scenario, type ScenarioOptions } from "./scenario";
 scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, desktop, step }) => {
   await step("选中编辑器文本并加入引用列表", async () => {
     await ui.selectFixture();
-    await ui.click("#attach");
+    await ui.chooseContextTool("#attach");
     await until("侧栏显示行号引用，输入框保持原样", () =>
       ui.view(
         `d.querySelector('#references [data-kind="selection"] button')?.textContent === 'fixture.txt:1' && d.querySelector('#prompt').value === ''`,
@@ -91,7 +91,7 @@ scenario("E2E-01", "在辅助侧栏发送选区并修改文件", async ({ ui, de
   await step("确认工具完成且文件实际变化", async () => {
     await until("edit 工具显示完成", () =>
       ui.view(
-        `d.querySelector('.tool summary')?.textContent.includes('edit') && d.querySelector('.tool [data-status="done"]')?.textContent === '完成'`,
+        `d.querySelector('.tool summary')?.textContent.includes('修改文件') && d.querySelector('.tool [data-status="done"]')?.textContent === '完成'`,
       ),
     );
     await ui.click(".tool summary");
@@ -229,7 +229,7 @@ for (const { id, trust, name, expected } of [
     name,
     async ({ ui, desktop, directory, artifacts, step }) => {
       const items = await step("打开命令选择器并按项目命令名筛选", async () => {
-        await ui.click("#command");
+        await ui.chooseContextTool("#command");
         await until("命令选择器已打开", ui.quickPickOpen);
         await ui.filterQuickPick(projectCommand);
         await until(
@@ -284,7 +284,7 @@ scenario(
           .filter(el => el.textContent.trim() === ${JSON.stringify(result)}).length`);
 
       await step(`从选择器提交 ${method} 命令`, async () => {
-        await ui.click("#command");
+        await ui.chooseContextTool("#command");
         await until("命令选择器已打开", ui.quickPickOpen);
         await ui.filterQuickPick(dialogCommand[method]);
         await ui.selectQuickPick(dialogCommand[method]);
@@ -367,7 +367,7 @@ scenario(
       },
     ]) {
       await step(`从选择器核对并提交 ${name}`, async () => {
-        await ui.click("#command");
+        await ui.chooseContextTool("#command");
         await until("命令选择器已打开", ui.quickPickOpen);
         await ui.filterQuickPick(name);
         await until("筛选出一行", async () => (await ui.quickPickItems()).length === 1);
@@ -436,7 +436,7 @@ scenario(
   async ({ ui, desktop, directory, artifacts, step }) => {
     const recorder = await ui.recordNotifications();
     await step("从选择器提交必失败的命令", async () => {
-      await ui.click("#command");
+      await ui.chooseContextTool("#command");
       await until("命令选择器已打开", ui.quickPickOpen);
       await ui.filterQuickPick(errorCommand);
       await ui.selectQuickPick(errorCommand);

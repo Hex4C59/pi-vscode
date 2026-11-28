@@ -71,6 +71,7 @@ scenario(
     });
 
     await step("切换图片模型并核对真实 Pi 发送的截图字节", async () => {
+      await ui.openSettings();
       await ui.selectModel(`e2e/${imageModel}`);
       await ui.backToChat();
       await ui.click("#send");
@@ -108,7 +109,7 @@ scenario(
       expect(await labels(ui)).toEqual([]);
       await ui.pasteClipboard(after);
       await imageLabel(ui);
-      await ui.click("#attach-image");
+      await ui.chooseContextTool("#attach-image");
       await ui.typeInInputBox(path);
       await ui.selectQuickPick("保存的截图.png");
       await imageLabel(ui, "保存的截图.png");

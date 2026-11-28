@@ -54,7 +54,8 @@ async function settled(ui: Ui, result: "done" | "error" = "done") {
 }
 
 async function mode(ui: Ui, value: string, sessionId: string) {
-  await ui.selectOption("#permission-mode", value);
+  await ui.click("#permission-mode");
+  await ui.click(`[role="menuitemradio"][data-mode="${value}"]`);
   await until("新权限已生效，仍是原会话", () =>
     ui.view(
       `d.querySelector('#permission-applied')?.dataset.mode === ${JSON.stringify(value)} && d.querySelector('#session')?.dataset.sessionId === ${JSON.stringify(sessionId)} && !d.querySelector('#permission-mode')?.disabled`,
@@ -147,8 +148,22 @@ scenario(
 scenario(
   "E2E-27",
   "只读阻止改动，自动执行不弹审批，切换和重载保留会话与选择",
-  async ({ ui, desktop, step }) => {
+  async ({ ui, desktop, step, directory, artifacts }) => {
     const id = await ui.view<string>(`d.querySelector('#session')?.dataset.sessionId`);
+    await step("权限菜单标出当前模式，方向键浏览后可取消", async () => {
+      await ui.click("#permission-mode");
+      await until("确认项获得焦点", () =>
+        ui.view(`d.activeElement.matches('[role="menuitemradio"][aria-checked="true"]')`),
+      );
+      artifacts.push(
+        await desktop.screenshot(directory, "permission-menu.png", await ui.sidebarBounds()),
+      );
+      await ui.arrowDown();
+      expect(await ui.view(`d.activeElement.dataset.mode`)).toBe("auto");
+      await ui.escape();
+      expect(await ui.view(`d.activeElement.id`)).toBe("permission-mode");
+      expect(await ui.view(`d.querySelector('#permission-applied').dataset.mode`)).toBe("confirm");
+    });
     await step("空会话切换仍保留身份，只读工具正常读取", async () => {
       await mode(ui, "read_only", id);
       await send(ui, "E2E 权限 read");

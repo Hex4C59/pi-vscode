@@ -61,7 +61,10 @@ src/
     sessionPicker.tsx
     settingsView.tsx
     composer.tsx
-    transcriptView.tsx
+    transcript/
+      transcriptView.tsx
+      executionGroup.tsx
+      executionSteps.ts
     dialogView.tsx
     resourcesView.tsx
 ```
@@ -88,7 +91,7 @@ src/
 | `webview/main.tsx`、`chatApp.tsx` | 入口获取一次 Webview API，用 `createRoot` 挂载 `ChatApp`。`ChatApp` 组合记录、运行状态、扩展组件、对话框和输入区，通过 props 向组件传递数据和操作。 |
 | `webview/useSidebar.ts` | 集中收发页面消息，维护页面对会话状态的副本、草稿和待确认的提交。 |
 | `webview/sessionPicker.tsx`、`settingsView.tsx` | 在侧栏顶部展示当前会话，提供历史检索、新建、恢复和重命名入口。设置页显示当前模型、推理档位、队列、压缩、重试和第三方扩展管理。 |
-| `webview/composer.tsx`、`transcriptView.tsx`、`dialogView.tsx` | `Composer` 用受控输入处理草稿、附件、权限选择、候选补全和提交，提供模型与推理档位的快捷操作。`TranscriptView` 渲染聊天记录和工具卡片，净化助手 Markdown。`DialogView` 显示审批卡并收集对话框回答。 |
+| `webview/composer.tsx`、`transcript/transcriptView.tsx`、`dialogView.tsx` | `Composer` 用受控输入处理草稿、附件、权限选择、候选补全和提交，提供模型与推理档位的快捷操作。`TranscriptView` 渲染聊天记录和工具卡片，净化助手 Markdown。`DialogView` 显示审批卡并收集对话框回答。 |
 | `webview/resourcesView.tsx` | 展示第三方包、包内扩展和独立扩展，提供安装、卸载、启用和关闭入口，显示配置已保存或等待重新加载的状态。 |
 
 Pi 升级涉及命令或事件字段时，适配在 `host/pi/` 完成。发送、停止、重置的时序在 `session/` 调整。草稿键盘交互与渲染在 `webview/` 调整。会话层可以通过可控的假 Agent 连接测试这些时序。
