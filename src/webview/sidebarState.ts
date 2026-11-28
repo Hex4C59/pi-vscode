@@ -49,6 +49,7 @@ export type SidebarAction =
   | { type: "choose_file"; requestId: string; id: string }
   | { type: "choose_command"; requestId: string; name: string }
   | { type: "remove_reference"; id: string }
+  | { type: "diagnostic_start"; requestId: string; scopeId: string }
   | { type: "paste_image_start"; requestId: string; scopeId: string }
   | { type: "paste_image_error"; error: string }
   | { type: "settings"; requestId: string };
@@ -67,6 +68,7 @@ export interface SidebarState {
   fileSearch?: FileSearch;
   commandSearch?: CommandSearch;
   pendingPrompt?: { requestId: string; draftVersion: number };
+  pendingDiagnostic?: { requestId: string; scopeId: string };
   pendingPastedImage?: { requestId: string; scopeId: string };
   promptError?: string;
   settingsRequest?: { requestId: string; sessionId: string };
@@ -199,8 +201,34 @@ export function sidebarReducer(
       return {
         ...editDraft(state, state.draft, []),
         referenceScope: message.scopeId,
+        pendingDiagnostic: undefined,
         pendingPastedImage: undefined,
       };
+    case "diagnostic_start": {
+      const { requestId, scopeId } = message;
+      if (!scopeId || scopeId !== state.referenceScope || state.pendingDiagnostic) return state;
+      // 先前提问的成功回执不能清空正在添加诊断的草稿。
+      return {
+        ...state,
+        draftVersion: state.draftVersion + 1,
+        fileSearch: undefined,
+        commandSearch: undefined,
+        pendingDiagnostic: { requestId, scopeId },
+      };
+    }
+    case "diagnostic_added":
+    case "diagnostic_settled": {
+      const pending = state.pendingDiagnostic;
+      if (
+        !pending ||
+        message.scopeId !== pending.scopeId ||
+        message.requestId !== pending.requestId
+      )
+        return state;
+      const settled = { ...state, pendingDiagnostic: undefined };
+      if (message.type === "diagnostic_added") return addReference(settled, message.reference);
+      return message.error ? { ...settled, promptError: message.error } : settled;
+    }
     case "selection_added":
     case "image_added":
       if (!message.scopeId || message.scopeId !== state.referenceScope) return state;
@@ -349,7 +377,7 @@ export function sidebarReducer(
     case "edit":
       return { ...editDraft(state, message.text), commandPrefilled: false };
     case "submit":
-      if (state.pendingPastedImage) return state;
+      if (state.pendingPastedImage || state.pendingDiagnostic) return state;
       return {
         ...state,
         fileSearch: undefined,

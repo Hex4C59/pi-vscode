@@ -25,6 +25,7 @@ function fixture() {
     async pickImage() {
       return undefined;
     },
+    pickDiagnostic: async () => undefined,
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},

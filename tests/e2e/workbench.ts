@@ -453,8 +453,27 @@ export function workbench(cdp: Cdp, page: string) {
       position: document.querySelector('.part.statusbar')?.innerText ?? ''
     })`);
 
+  async function focusEditorLine(name: string, line: number) {
+    const location = await until("编辑器显示目标行", () =>
+      main<{ x: number; y: number } | undefined>(`(() => {
+        if (document.querySelector('.part.editor .tab.active .label-name')?.textContent.trim() !== ${JSON.stringify(name)}) return;
+        const el = document.querySelectorAll('.part.editor .view-lines .view-line')[${line - 1}];
+        if (!el?.checkVisibility()) return;
+        const box = el.getBoundingClientRect();
+        return { x: box.x + 1, y: box.y + box.height / 2 };
+      })()`),
+    );
+    await mouse(location.x, location.y);
+    await until("光标在目标行首", async () =>
+      (await editorSelection()).position.includes(`Ln ${line}, Col 1`),
+    );
+  }
+
   return {
     view,
+    focusEditorLine,
+    /** 读取 Monaco 错误标记，等语言服务完成检查后再操作侧栏。 */
+    hasEditorError: () => main<boolean>(`!!document.querySelector('.part.editor .squiggly-error')`),
     /** 读取可见 Diff 编辑器的两侧文本，核对预览来自当前审批。 */
     readDiff: () =>
       main<{ before: string; after: string } | undefined>(`(() => {
@@ -536,19 +555,7 @@ export function workbench(cdp: Cdp, page: string) {
         })()`),
       );
       await mouse(row.x, row.y);
-      const location = await until("编辑器显示目标行", () =>
-        main<{ x: number; y: number } | undefined>(`(() => {
-          if (document.querySelector('.part.editor .tab.active .label-name')?.textContent.trim() !== ${JSON.stringify(name)}) return;
-          const el = document.querySelectorAll('.part.editor .view-lines .view-line')[${line - 1}];
-          if (!el?.checkVisibility()) return;
-          const box = el.getBoundingClientRect();
-          return { x: box.x + 1, y: box.y + box.height / 2 };
-        })()`),
-      );
-      await mouse(location.x, location.y);
-      await until("光标在目标行首", async () =>
-        (await editorSelection()).position.includes(`Ln ${line}, Col 1`),
-      );
+      await focusEditorLine(name, line);
     },
     /** 读取工作台报告的文件名、光标和选中字符数。 */
     editorSelection,

@@ -98,6 +98,7 @@ export function permissionSession(initial: Mode = "confirm", fileExists = true) 
     session,
     attachments: undefined,
     pickImage: async () => undefined,
+    pickDiagnostic: async () => undefined,
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},

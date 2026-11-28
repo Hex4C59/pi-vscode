@@ -209,6 +209,14 @@ export function Composer({
                   >
                     {label}
                   </button>
+                ) : kind === "diagnostic" ? (
+                  <details className="diagnostic-preview">
+                    <summary title={label}>{label}</summary>
+                    <div className="diagnostic-message">{reference.message}</div>
+                    <pre>
+                      <code>{reference.codeText}</code>
+                    </pre>
+                  </details>
                 ) : (
                   <span className="reference-label" title={label}>
                     {label}

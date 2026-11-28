@@ -43,6 +43,7 @@ test("SELECTION-01 选区元数据只回发起绑定，重开后可按 ID 跳转
       session,
       attachments,
       pickImage: async () => undefined,
+      pickDiagnostic: async () => undefined,
       readSelection,
       openSelection,
       showInformationMessage,

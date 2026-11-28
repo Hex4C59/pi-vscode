@@ -6,6 +6,7 @@ import { createAttachments } from "./attachments";
 import { createChangePreview } from "./changePreview";
 import { createChatHost } from "./chatBridge";
 import { chatHtml } from "./chatHtml";
+import { pickDiagnostic } from "./diagnostics";
 import { readSelection } from "./selection";
 
 async function findWorkspaceFiles(folder: vscode.WorkspaceFolder, signal: AbortSignal) {
@@ -46,17 +47,18 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
       if (editor) this.editor = editor;
     });
     this.changePreview = createChangePreview((id) => session.getWritePreview(id));
+    const attachments =
+      folder &&
+      createAttachments({
+        root: folder.uri.fsPath,
+        findFiles: (signal) => findWorkspaceFiles(folder, signal),
+        owns: (path) =>
+          vscode.workspace.getWorkspaceFolder(vscode.Uri.file(path))?.uri.toString() ===
+          folder.uri.toString(),
+      });
     this.host = createChatHost({
       session,
-      attachments:
-        folder &&
-        createAttachments({
-          root: folder.uri.fsPath,
-          findFiles: (signal) => findWorkspaceFiles(folder, signal),
-          owns: (path) =>
-            vscode.workspace.getWorkspaceFolder(vscode.Uri.file(path))?.uri.toString() ===
-            folder.uri.toString(),
-        }),
+      attachments,
       pickImage: async () => {
         const selected = await vscode.window.showOpenDialog({
           title: "选择图片附件",
@@ -82,6 +84,55 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
         (await vscode.window.showQuickPick(items as unknown as vscode.QuickPickItem[], options)) as
           Record<string, unknown> | undefined,
       showInformationMessage: (message) => void vscode.window.showInformationMessage(message),
+      pickDiagnostic: async () => {
+        const group = vscode.window.tabGroups.activeTabGroup;
+        const editor = vscode.window.activeTextEditor ?? this.editor;
+        if (
+          !editor ||
+          editor.document.isClosed ||
+          editor.viewColumn !== group.viewColumn ||
+          !vscode.window.visibleTextEditors.includes(editor)
+        )
+          throw new Error("请先打开一个活动文件。");
+        const { document } = editor;
+        if (!vscode.window.activeTextEditor) {
+          const tab = group.activeTab?.input;
+          if (
+            !(tab instanceof vscode.TabInputText) ||
+            tab.uri.toString() !== document.uri.toString()
+          )
+            throw new Error("请先打开一个活动文件。");
+        }
+        if (!attachments || document.uri.scheme !== "file")
+          throw new Error("请在 Pi 使用的工作区文件夹中选择诊断。");
+        const line = editor.selection.active.line;
+        const version = document.version;
+        await attachments.diagnosticPath(document.uri.fsPath);
+        if (document.isClosed || document.version !== version)
+          throw new Error("文件已经变化，请重新选择诊断。");
+        return pickDiagnostic(
+          {
+            file: document.uri.fsPath,
+            line,
+            get version() {
+              return document.isClosed ? -1 : document.version;
+            },
+            readLines: (first, last) =>
+              document.getText(
+                new vscode.Range(
+                  document.lineAt(first).range.start,
+                  document.lineAt(last).range.end,
+                ),
+              ),
+          },
+          vscode.languages.getDiagnostics(document.uri),
+          (choices) =>
+            vscode.window.showQuickPick(choices, {
+              placeHolder: "选择要添加的诊断",
+              matchOnDetail: true,
+            }),
+        );
+      },
       readSelection: () => readSelection(this.editor),
       openSelection: async ({ file, start, end }) => {
         const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));

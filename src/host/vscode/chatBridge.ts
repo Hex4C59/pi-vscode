@@ -11,6 +11,7 @@ import type { AgentCommand, AgentWritePreview } from "../../session/agentPort";
 import type { ChatSession, PromptMode } from "../../session/chatSession";
 import type { SessionSummary } from "../../session/sessionHistory";
 import type { Attachments } from "./attachments";
+import type { DiagnosticSnapshot } from "./diagnostics";
 import type { SelectionLocation, SelectionSnapshot } from "./selection";
 
 // 命令列表里只写来源，不把 Pi 的 scope 原词直接漏到界面上。
@@ -127,6 +128,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "new_session":
           case "pick_session":
           case "rename_session":
+          case "attach_diagnostic":
           case "attach_selection":
           case "attach_image":
           case "paste_image":
@@ -171,6 +173,8 @@ export interface ChatHostDependencies extends ChatHostWorkbench {
   attachments: Attachments | undefined;
   /** 由工作台交付用户明确选择的本地图片。 */
   pickImage(): Promise<string | undefined>;
+  /** 选择光标所在行的一条诊断。 */
+  pickDiagnostic(): Promise<DiagnosticSnapshot | undefined>;
   /** 读取当前编辑器的主选区。 */
   readSelection(): SelectionSnapshot | undefined;
   /** 让编辑器聚焦记录的选区位置。 */
@@ -204,6 +208,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
       let alive = true;
       let ready = false;
       let search: AbortController | undefined;
+      let pendingDiagnostic: string | undefined;
       let unsubscribe: (() => void) | undefined;
       const send = (message: HostToWebview) => {
         if (alive) post(message);
@@ -244,6 +249,35 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         void attachments.addSelection(snapshot).then((reference) => {
           send({ type: "selection_added", scopeId, reference });
         }, showError);
+      };
+
+      const attachDiagnostic = async (
+        message: Extract<WebviewToHost, { type: "attach_diagnostic" }>,
+      ) => {
+        const { requestId } = message;
+        if (!isRequestId(requestId) || message.scopeId !== scopeId) return;
+        const reply = { type: "diagnostic_settled", requestId, scopeId } as const;
+        if (pendingDiagnostic) {
+          if (pendingDiagnostic !== requestId)
+            send({ ...reply, error: "请等待当前诊断选择完成。" });
+          return;
+        }
+        pendingDiagnostic = requestId;
+        try {
+          if (!attachments) throw new Error("请先打开 Pi 使用的工作区文件夹。");
+          const snapshot = await dependencies.pickDiagnostic();
+          if (!alive) return;
+          if (!snapshot) {
+            send(reply);
+            return;
+          }
+          const reference = await attachments.addDiagnostic(snapshot);
+          send({ type: "diagnostic_added", requestId, scopeId, reference });
+        } catch (error) {
+          send({ ...reply, error: error instanceof Error ? error.message : String(error) });
+        } finally {
+          pendingDiagnostic = undefined;
+        }
       };
 
       const attachImage = async () => {
@@ -287,6 +321,15 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         mode,
       }: Extract<WebviewToHost, { type: "prompt" }>) => {
         if (!isRequestId(requestId) || typeof text !== "string") return;
+        if (pendingDiagnostic) {
+          send({
+            type: "prompt_result",
+            requestId,
+            accepted: false,
+            error: "请等待当前诊断选择完成。",
+          });
+          return;
+        }
         if (!Array.isArray(referenceIds) || !referenceIds.every(isRequestId)) {
           send({ type: "prompt_result", requestId, accepted: false, error: "引用无效。" });
           return;
@@ -439,6 +482,9 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             }
             return;
           }
+          case "attach_diagnostic":
+            void attachDiagnostic(message);
+            return;
           case "attach_selection":
             attachSelection();
             return;

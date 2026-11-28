@@ -52,6 +52,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
   const requestId = () => `request-${++nextId.current}`;
 
   const submit = () => {
+    if (state.pendingDiagnostic) return;
     const id = requestId();
     dispatch({ type: "submit", requestId: id });
     // 运行中按当前模式插话或追加，其余情况仍是普通提问。
@@ -166,6 +167,20 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           ＋ 选区
         </button>
         <button
+          id="attach-diagnostic"
+          className="quiet"
+          type="button"
+          disabled={!referenceScope || Boolean(state.pendingDiagnostic)}
+          onClick={() => {
+            if (!referenceScope || state.pendingDiagnostic) return;
+            const ticket = { requestId: crypto.randomUUID(), scopeId: referenceScope };
+            dispatch({ type: "diagnostic_start", ...ticket });
+            send({ type: "attach_diagnostic", ...ticket });
+          }}
+        >
+          ＋ 诊断
+        </button>
+        <button
           id="attach-image"
           className="quiet"
           type="button"
@@ -243,11 +258,13 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             status={state.status}
             onChange={(mode) => send({ type: "set_permission_mode", mode })}
           />
+          {state.pendingDiagnostic ? <div role="status">正在添加诊断…</div> : null}
           <Composer
             draft={draft}
             canSend={
               (state.status.actions.canPrompt || state.status.actions.canEnqueue) &&
               !state.pendingPrompt &&
+              !state.pendingDiagnostic &&
               !pendingPastedImage
             }
             canStop={state.status.actions.canStop}

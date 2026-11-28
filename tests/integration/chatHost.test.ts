@@ -36,6 +36,7 @@ test("HOST-01 只接受合法动作并把快照交给页面", async () => {
     attachments: undefined,
     pickImage: async () => undefined,
     ...vscode.api,
+    pickDiagnostic: async () => undefined,
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => undefined,

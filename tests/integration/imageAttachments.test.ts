@@ -42,6 +42,7 @@ async function fixture() {
     session,
     attachments,
     pickImage: async () => chosen,
+    pickDiagnostic: async () => undefined,
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},

@@ -336,6 +336,21 @@ button.quiet.reference-label {
   color: var(--vscode-textLink-foreground);
   text-decoration: underline;
 }
+.diagnostic-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.diagnostic-preview summary {
+  cursor: pointer;
+}
+.diagnostic-message {
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
+.references:has(.diagnostic-preview[open]) {
+  max-height: 32vh;
+  overflow: auto;
+}
 .references .remove-reference {
   flex-shrink: 0;
   padding: 0 5px;
