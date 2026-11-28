@@ -45,7 +45,11 @@
     "commands": [
       {
         "command": "pi.start",
-        "title": "Pi: 打开侧栏"
+        "title": "Pi: 打开侧栏",
+        "icon": {
+          "light": "media/pi-light.svg",
+          "dark": "media/pi-dark.svg"
+        }
       }
     ]
   },
