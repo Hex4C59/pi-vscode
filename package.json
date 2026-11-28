@@ -88,7 +88,7 @@
     "format:check": "prettier --check .",
     "compile": "npm run check && node scripts/esbuild.mjs",
     "watch": "node scripts/esbuild.mjs --watch",
-    "test": "tsc -p tsconfig.test.json && vitest run --project integration --project property",
+    "test": "tsc -p tsconfig.test.json && node scripts/esbuild.mjs && vitest run --project integration --project property",
     "test:property": "vitest run --project property",
     "test:e2e": "node scripts/run-e2e.mjs"
   }

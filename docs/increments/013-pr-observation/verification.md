@@ -10,4 +10,4 @@
 | 类型、lint、格式 | `npm run check`、`npm run lint`、`npm run format:check` 通过 | `check.log`、`lint.log`、`format.log` |
 | 全量集成与属性测试 | 并行检查期间 `RPC-P01` 超过原有 5 秒上限。独立重跑 `npm test` 通过 48 个文件、160 项 | `tests.log`、`tests-retry.log` |
 
-首个 GitHub PR 的 Checks 页面和运行链接留待远端试运行核对，步骤见[CI 门禁](../../verification/ci-gate.md)。
+[PR #6 的首次运行](https://github.com/Hex4C59/pi-vscode/actions/runs/46118985181) 检查了候选 `548abe6`。类型、lint、格式和汇总作业通过，测试作业的 `PERMISSION-07/08` 在连接真实 Pi 时得到 `offline`。干净检出缺少启动所需的 `out/toolPermissions.js`。在 `npm test` 中接入现有构建脚本后，干净检出的 48 个文件、160 项测试全部通过。复现和回归日志分别为 `test-results/pr6-build/red.log` 与 `test-results/pr6-build/green.log`。
