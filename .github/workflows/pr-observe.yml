@@ -1,0 +1,57 @@
+# PR 自动检查：独立检查候选提交，用 Actions 的作业结论生成摘要。
+name: PR observation
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  types:
+    uses: ./.github/workflows/npm-check.yml
+    with:
+      script: check
+  lint:
+    uses: ./.github/workflows/npm-check.yml
+    with:
+      script: lint
+  format:
+    uses: ./.github/workflows/npm-check.yml
+    with:
+      script: format:check
+  tests:
+    uses: ./.github/workflows/npm-check.yml
+    with:
+      script: test
+  report:
+    needs: [types, lint, format, tests]
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 汇总本次 PR 检查
+        shell: node {0}
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          const { appendFileSync } = require('node:fs');
+          const { NEEDS_JSON, HEAD_SHA, BASE_SHA, RUN_URL, GITHUB_STEP_SUMMARY } = process.env;
+          const jobs = JSON.parse(NEEDS_JSON);
+          const checks = ['types', 'lint', 'format', 'tests'];
+          const results = checks.map(id => jobs[id]?.result ?? 'missing');
+          const verdict = [];
+          if (results.includes('failure')) verdict.push('存在失败');
+          if (results.some(result => !['success', 'failure'].includes(result))) verdict.push('证据不完整');
+          const summary = [
+            `## PR 检查 · ${verdict.join('，') || '全部通过'}`,
+            '', `Base \`${BASE_SHA}\``, '', `Head \`${HEAD_SHA}\``,
+            '', '| 作业 | 结果 |', '| --- | --- |',
+            ...checks.map((id, index) => `| ${id} | ${results[index]} |`),
+            '', `[本次运行与各项检查日志](${RUN_URL})`, ''
+          ];
+          appendFileSync(GITHUB_STEP_SUMMARY, summary.join('\n'));

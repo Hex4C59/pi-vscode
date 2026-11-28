@@ -1,5 +1,6 @@
 # VSIX 只收录运行扩展所需的文件和生产依赖。
 .git/**
+.github/**
 .vscode/**
 .vscode-test/**
 .agents/**

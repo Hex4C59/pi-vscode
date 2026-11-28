@@ -1,6 +1,12 @@
 # CI 门禁
 
-第一期在本地运行。受保护的默认分支和桌面 CI 就绪后，再配置合并门禁。
+## PR 观察模式
+
+打开、重新打开 PR 或推送新提交时，GitHub Actions 的 `PR observation` 并行执行 `npm run check`、`npm run lint`、`npm run format:check` 和 `npm test`。四个作业分别检出事件中的 head SHA，用 `npm ci` 安装锁定依赖。
+
+在 PR 的 **Checks** 页面打开本次运行。`report` 作业的摘要列出 base SHA、head SHA、四项作业结论和运行尝试链接。点击失败作业可查看安装与检查的日志和耗时。整次运行取消时，以 Actions 运行状态为准。
+
+这套流程用于观察候选代码及其自带测试。仓库维护者可在首个远端 PR 中追加一次提交，核对两次运行的 SHA 与日志，并用一条失败的测试核对摘要。强制门禁的受保护基准、独立判定和上线条件见下文。
 
 ## 绑定被测提交和验收版本
 
