@@ -31,8 +31,15 @@ test("HOST-01 只接受合法动作并把快照交给页面", async () => {
     remember: () => {},
   });
   const vscode = fakeVscode();
+  const plugins = {
+    read: vi.fn(async () => ({ workspaceAvailable: true, packages: [] })),
+    install: vi.fn(async () => ({ workspaceAvailable: true, packages: [] })),
+    remove: vi.fn(async () => ({ workspaceAvailable: true, packages: [] })),
+    update: vi.fn(async () => ({ workspaceAvailable: true, packages: [] })),
+  };
   const host = createChatHost({
     session,
+    plugins,
     attachments: undefined,
     pickImage: async () => undefined,
     ...vscode.api,
@@ -62,8 +69,35 @@ test("HOST-01 只接受合法动作并把快照交给页面", async () => {
     // 缺少必填字段的提问和设置都不应触发会话操作。
     binding.receive({ type: "prompt" } as unknown as WebviewToHost);
     binding.receive({ type: "set_model", requestId: "s" } as unknown as WebviewToHost);
+    binding.receive({ type: "install_plugin", requestId: "p", source: "", scope: "user" });
+    binding.receive({
+      type: "remove_plugin",
+      requestId: "p",
+      source: "npm:x",
+      scope: "other",
+    } as unknown as WebviewToHost);
     binding.receive({ type: "dialog", value: null } as unknown as WebviewToHost);
     expect(first.filter((message) => message.type === "prompt_result")).toEqual([]);
+    expect(plugins.install).not.toHaveBeenCalled();
+    expect(plugins.remove).not.toHaveBeenCalled();
+
+    binding.receive({ type: "read_plugins", requestId: "plugins-read" });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(first).toContainEqual({
+      type: "plugins_result",
+      requestId: "plugins-read",
+      ok: true,
+      plugins: { workspaceAvailable: true, packages: [] },
+    });
+
+    binding.receive({
+      type: "install_plugin",
+      requestId: "plugins-install",
+      source: "  npm:@example/pi-tools  ",
+      scope: "project",
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(plugins.install).toHaveBeenCalledWith("npm:@example/pi-tools", "project");
 
     binding.receive({ type: "rename_session" });
     await new Promise((resolve) => setImmediate(resolve));

@@ -71,8 +71,8 @@ PI_E2E_EDITOR=/usr/share/code/code PI_E2E_OZONE_PLATFORM=headless npm run test:e
 验证安装包时，先用 `vsce` 打包当前工作区，再指定产物。每条用例都会把 VSIX 装入独立的扩展目录。
 
 ```sh
-npm exec --yes --package @vscode/vsce -- vsce package --out out/pi-vscode-0.0.2.vsix
-PI_E2E_EDITOR=/usr/share/code/code PI_E2E_VSIX=out/pi-vscode-0.0.2.vsix npm run test:e2e
+npm exec --yes --package @vscode/vsce -- vsce package --out out/pi-vscode-0.0.3.vsix
+PI_E2E_EDITOR=/usr/share/code/code PI_E2E_VSIX=out/pi-vscode-0.0.3.vsix npm run test:e2e
 ```
 
 每次运行会打印 `test-results/e2e/<运行目录>/verification.json` 的路径。报告包含 Git SHA、未提交改动标记、环境、用例与步骤结果。VSIX 模式记录包的 SHA-256，工作区 SHA 表示本次验证所在的检出版本。失败步骤的日志与可用截图保存在同一运行目录。每条用例结束时保存 `screen.png`，失败时另有 `desktop.log` 和 `failure.png`。用 `PI_E2E_INJECT_FAILURE=1` 配合 `-t E2E-01` 可以检查失败留证。未执行桌面用例时，可用 `npm run test:e2e -- --record-none` 记录 `none`。

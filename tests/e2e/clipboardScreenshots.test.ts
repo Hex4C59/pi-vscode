@@ -79,9 +79,8 @@ scenario(
     });
 
     await step("切换图片模型并核对真实 Pi 发送的截图字节", async () => {
-      await ui.openSettings();
+      await ui.openModelPicker();
       await ui.selectModel(`e2e/${imageModel}`);
-      await ui.backToChat();
       await ui.click("#send");
       const request = await until("回环模型收到图文提问", () =>
         desktop.model.requests.find(

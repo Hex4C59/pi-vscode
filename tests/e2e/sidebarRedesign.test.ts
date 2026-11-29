@@ -79,7 +79,7 @@ scenario(
       await step(`${theme} 设置往返后发送并收到回复`, async () => {
         await ui.resizeSidebar(320);
         await ui.openSettings();
-        expect(await inside("#settings-model-select")).toBe(true);
+        expect(await inside("#plugin-source")).toBe(true);
         await capture(`${slug}-320-settings`);
         await ui.backToChat();
         const question = "请总结当前工作区的任务。";

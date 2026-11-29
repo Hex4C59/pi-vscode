@@ -1,6 +1,14 @@
 // 侧栏应用：组合会话、记录、设置和输入区，并把用户动作发给宿主。
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { maxImageBytes, type SidebarModel, type WebviewToHost } from "../contracts/sidebar";
+import {
+  maxImageBytes,
+  type HostToWebview,
+  type SidebarModel,
+  type SidebarPluginPackage,
+  type SidebarPluginScope,
+  type SidebarPluginsSnapshot,
+  type WebviewToHost,
+} from "../contracts/sidebar";
 import type { CommandQuery } from "./commandQuery";
 import { Composer } from "./composer";
 import { ContextMenu } from "./contextMenu";
@@ -27,14 +35,33 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
     return createSidebarState(saved?.draft, saved?.referenceScope, saved?.references);
   });
   const [showSettings, setShowSettings] = useState(false);
+  const [pluginState, setPluginState] = useState<{
+    plugins?: SidebarPluginsSnapshot;
+    requestId?: string;
+    operation?: string;
+    error?: string;
+  }>({});
   const [queueMode, setQueueMode] = useState<"steer" | "follow_up">("steer");
-  const [settingLabel, setPendingSetting] = useState<string>();
-  const pendingSetting = state.settingsRequest ? settingLabel : undefined;
   const nextId = useRef(0);
   const { draft, referenceScope, references, fileSearch, commandSearch, pendingPastedImage } =
     state;
 
-  useEffect(() => createSidebarChannel(api, dispatch), [api]);
+  useEffect(
+    () =>
+      createSidebarChannel(api, (message: HostToWebview) => {
+        if (message.type !== "plugins_result") {
+          dispatch(message);
+          return;
+        }
+        setPluginState((current) => {
+          if (current.requestId !== message.requestId) return current;
+          return message.ok
+            ? { plugins: message.plugins }
+            : { ...current, requestId: undefined, operation: undefined, error: message.error };
+        });
+      }),
+    [api],
+  );
 
   useEffect(() => {
     api.setState({ draft, referenceScope, references });
@@ -128,24 +155,54 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
 
   const closeCandidates = () => dispatch({ type: "close_candidates" });
 
-  const startSetting = (label: string) => {
+  const startSetting = () => {
     const id = requestId();
     dispatch({ type: "settings", requestId: id });
-    setPendingSetting(label);
     return id;
   };
 
   const readSettings = () => {
-    send({ type: "read_settings", requestId: startSetting("设置") });
+    send({ type: "read_settings", requestId: startSetting() });
   };
 
   const changeModel = (model: SidebarModel) => {
-    const label = `${model.provider}/${model.id}`;
-    send({ type: "set_model", requestId: startSetting(label), model });
+    send({ type: "set_model", requestId: startSetting(), model });
   };
 
   const changeLevel = (level: string) => {
-    send({ type: "set_thinking_level", requestId: startSetting(level), level });
+    send({ type: "set_thinking_level", requestId: startSetting(), level });
+  };
+
+  const startPluginOperation = (operation: string) => {
+    const id = requestId();
+    setPluginState((current) => ({
+      ...current,
+      requestId: id,
+      operation,
+      error: undefined,
+    }));
+    return id;
+  };
+
+  const readPlugins = () => {
+    send({ type: "read_plugins", requestId: startPluginOperation("读取插件") });
+  };
+
+  const installPlugin = (source: string, scope: SidebarPluginScope) => {
+    send({ type: "install_plugin", requestId: startPluginOperation("安装插件"), source, scope });
+  };
+
+  const removePlugin = (plugin: SidebarPluginPackage) => {
+    send({
+      type: "remove_plugin",
+      requestId: startPluginOperation("移除插件"),
+      source: plugin.source,
+      scope: plugin.scope,
+    });
+  };
+
+  const updatePlugins = () => {
+    send({ type: "update_plugins", requestId: startPluginOperation("更新插件") });
   };
 
   const dialog = state.status.dialog;
@@ -218,7 +275,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             onClick={() => {
               closeCandidates();
               setShowSettings(true);
-              readSettings();
+              readPlugins();
             }}
           >
             <span className="icon i-settings" aria-hidden="true" />
@@ -261,14 +318,15 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
       ) : null}
       {showSettings ? (
         <SettingsView
-          status={state.status}
-          candidates={state.candidates}
-          error={state.settingsError}
-          loading={pendingSetting !== undefined}
-          pending={pendingSetting}
+          plugins={pluginState.plugins}
+          error={pluginState.error}
+          loading={pluginState.requestId !== undefined}
+          operation={pluginState.operation}
           onClose={() => setShowSettings(false)}
-          onModel={changeModel}
-          onThinkingLevel={changeLevel}
+          onRefresh={readPlugins}
+          onInstall={installPlugin}
+          onRemove={removePlugin}
+          onUpdate={updatePlugins}
         />
       ) : (
         <>

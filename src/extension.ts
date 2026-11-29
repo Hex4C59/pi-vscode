@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { PiChatView as PiChatViewProvider } from "./host/vscode/chatView";
 import { createPiAgent } from "./host/pi/piAgent";
 import { createPiLauncher } from "./host/pi/piLauncher";
+import { createPiPlugins } from "./host/pi/piPlugins";
 import { createPiSessionHistory } from "./host/pi/piSessionHistory";
 import { openPiTerminal } from "./host/vscode/piTerminal";
 import { ChatSession } from "./session/chatSession";
@@ -38,7 +39,8 @@ export function activate(ctx: vscode.ExtensionContext) {
     },
     fileExists: existsSync,
   });
-  const provider = new PiChatViewProvider(ctx.extensionUri, folder, session, () => {
+  const plugins = createPiPlugins(ctx.extensionUri.fsPath, folder?.uri.fsPath);
+  const provider = new PiChatViewProvider(ctx.extensionUri, folder, session, plugins, () => {
     if (!launch) return;
     const { nodePath, args, cwd, env } = launch("tui");
     openPiTerminal({ shellPath: nodePath, shellArgs: args, cwd, env }, ctx.subscriptions);

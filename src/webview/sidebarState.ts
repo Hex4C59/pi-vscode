@@ -404,6 +404,9 @@ export function sidebarReducer(
         settingsError: undefined,
       };
     }
+    case "plugins_result":
+      // 插件管理不属于会话状态，由 ChatApp 的设置页局部状态接收。
+      return state;
     case "edit":
       return { ...editDraft(state, message.text), commandPrefilled: false };
     case "submit":

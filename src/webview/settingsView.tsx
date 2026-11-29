@@ -1,37 +1,51 @@
-// 设置页：显示 Pi 确认的模型与推理档位，候选随当前会话与模型刷新。
-import type { SidebarModel, SidebarSettingsCandidates, SidebarStatus } from "../contracts/sidebar";
+// 设置页：管理 Pi 插件包，模型与推理档位继续由输入区调整。
+import { useState, type FormEvent } from "react";
+import type {
+  SidebarPluginPackage,
+  SidebarPluginScope,
+  SidebarPluginsSnapshot,
+} from "../contracts/sidebar";
 
 export type SettingsViewProps = {
-  status: SidebarStatus;
-  candidates?: SidebarSettingsCandidates;
+  plugins?: SidebarPluginsSnapshot;
   error?: string;
   loading: boolean;
-  /** 提交中的选择单独显示等待，不覆盖 Pi 确认值。 */
-  pending?: string;
+  operation?: string;
   onClose(): void;
-  onModel(model: SidebarModel): void;
-  onThinkingLevel(level: string): void;
+  onRefresh(): void;
+  onInstall(source: string, scope: SidebarPluginScope): void;
+  onRemove(plugin: SidebarPluginPackage): void;
+  onUpdate(): void;
 };
 
-/** 模型与档位下拉框的显示文本；option 值用 JSON，页面契约据此配对。 */
-const modelText = (model: { provider: string; id: string }) => `${model.provider}/${model.id}`;
-// 固定字段顺序，避免同一个模型因键序不同生成两个 option 值。
-const modelValue = (model: { provider: string; id: string }) =>
-  JSON.stringify({ provider: model.provider, id: model.id });
+const scopeText: Record<SidebarPluginScope, string> = {
+  user: "用户",
+  project: "当前项目",
+};
 
-/** 设置页只在会话空闲时开放修改。 */
+/** 渲染 Pi 插件清单与包管理操作。 */
 export function SettingsView({
-  status,
-  candidates,
+  plugins,
   error,
   loading,
-  pending,
+  operation,
   onClose,
-  onModel,
-  onThinkingLevel,
+  onRefresh,
+  onInstall,
+  onRemove,
+  onUpdate,
 }: SettingsViewProps) {
-  const confirmed = status.model;
-  const enabled = status.actions.canChangeSettings && !loading && !pending;
+  const [source, setSource] = useState("");
+  const [scope, setScope] = useState<SidebarPluginScope>("user");
+  const workspaceAvailable = plugins?.workspaceAvailable ?? false;
+  const packages = plugins?.packages ?? [];
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = source.trim();
+    if (!value || loading || (scope === "project" && !workspaceAvailable)) return;
+    onInstall(value, scope);
+  };
+
   return (
     <section id="settings" aria-label="设置">
       <header className="settings-heading">
@@ -47,62 +61,133 @@ export function SettingsView({
         </button>
         <h1>设置</h1>
       </header>
+
       <div className="settings-body">
-        <div id="settings-loading" hidden={!loading && !pending}>
-          {pending ? `正在应用 ${pending}…` : "正在读取设置…"}
+        <div className="settings-section-heading">
+          <div className="settings-section-title">
+            <h2>Pi 插件</h2>
+            {plugins ? <span className="plugin-count">{packages.length}</span> : null}
+          </div>
+          <div className="settings-actions">
+            <button
+              id="plugins-refresh"
+              className="quiet icon-button"
+              type="button"
+              disabled={loading}
+              onClick={onRefresh}
+              title="刷新插件"
+              aria-label="刷新插件"
+            >
+              <span className="icon i-refresh" aria-hidden="true" />
+            </button>
+            <button
+              id="plugins-update"
+              className="quiet settings-command"
+              type="button"
+              disabled={loading || packages.length === 0}
+              onClick={onUpdate}
+            >
+              更新全部
+            </button>
+          </div>
         </div>
-        <p id="settings-error" className="error" hidden={!error}>
-          {error}
-        </p>
-        <div className="settings-current">
-          当前模型：
-          <output
-            id="settings-model"
-            data-provider={confirmed?.provider ?? ""}
-            data-model-id={confirmed?.id ?? ""}
-          >
-            {confirmed ? modelText(confirmed) : "—"}
-          </output>
-        </div>
-        <label>
-          模型
+
+        <form className="plugin-install" onSubmit={submit}>
+          <label className="sr-only" htmlFor="plugin-source">
+            插件来源
+          </label>
+          <input
+            id="plugin-source"
+            value={source}
+            disabled={loading}
+            placeholder="npm 包、Git 地址或本地路径"
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setSource(event.target.value)}
+          />
+          <label className="sr-only" htmlFor="plugin-scope">
+            安装作用域
+          </label>
           <select
-            id="settings-model-select"
-            value={confirmed ? modelValue(confirmed) : ""}
-            disabled={!enabled}
-            onChange={(event) => {
-              if (!event.target.value) return;
-              onModel(JSON.parse(event.target.value) as SidebarModel);
-            }}
+            id="plugin-scope"
+            value={scope}
+            disabled={loading}
+            onChange={(event) => setScope(event.target.value as SidebarPluginScope)}
           >
-            <option value="">选择模型</option>
-            {(candidates?.models ?? []).map((model) => (
-              <option key={modelValue(model)} value={modelValue(model)}>
-                {modelText(model)}
-              </option>
-            ))}
+            <option value="user">用户</option>
+            <option value="project" disabled={!workspaceAvailable}>
+              当前项目
+            </option>
           </select>
-        </label>
-        <div className="settings-current">
-          当前推理档位：
-          <output id="settings-thinking-level">{status.thinkingLevel || "—"}</output>
+          <button
+            id="plugin-install"
+            className="plugin-install-button"
+            type="submit"
+            disabled={loading || !source.trim() || (scope === "project" && !workspaceAvailable)}
+          >
+            <span className="icon i-plus" aria-hidden="true" />
+            安装
+          </button>
+        </form>
+
+        <div className="plugin-status" aria-live="polite">
+          {loading ? (
+            <span id="plugins-loading">{operation ? `正在${operation}…` : "正在读取插件…"}</span>
+          ) : (
+            <span>插件变更将在下次启动 Pi 时生效</span>
+          )}
         </div>
-        <label>
-          推理档位
-          <select
-            id="settings-thinking-select"
-            value={status.thinkingLevel ?? ""}
-            disabled={!enabled}
-            onChange={(event) => onThinkingLevel(event.target.value)}
-          >
-            <option value="">选择档位</option>
-            {(candidates?.thinkingLevels ?? []).map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
-        </label>
+        {error ? (
+          <p id="plugins-error" className="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <div className="plugin-list" role="list" aria-busy={loading}>
+          {packages.map((plugin) => (
+            <div
+              className="plugin-row"
+              role="listitem"
+              key={`${plugin.scope}:${plugin.source}`}
+              data-plugin-source={plugin.source}
+              data-plugin-scope={plugin.scope}
+            >
+              <div className="plugin-main">
+                <div className="plugin-source">{plugin.source}</div>
+                <div className="plugin-meta">
+                  <span className="plugin-scope">{scopeText[plugin.scope]}</span>
+                  {plugin.filtered ? (
+                    <span className="plugin-filtered">已自定义加载范围</span>
+                  ) : null}
+                </div>
+                {plugin.installedPath ? (
+                  <div className="plugin-path" title={plugin.installedPath}>
+                    {plugin.installedPath}
+                  </div>
+                ) : null}
+              </div>
+              <button
+                className="quiet plugin-remove"
+                type="button"
+                disabled={loading}
+                onClick={() => onRemove(plugin)}
+                aria-label={`移除插件 ${plugin.source}`}
+              >
+                移除
+              </button>
+            </div>
+          ))}
+          {plugins && packages.length === 0 ? (
+            <div className="plugin-empty" role="status">
+              还没有配置 Pi 插件
+            </div>
+          ) : null}
+          {!plugins && !loading ? (
+            <div className="plugin-empty" role="status">
+              无法读取 Pi 插件
+            </div>
+          ) : null}
+        </div>
       </div>
     </section>
   );

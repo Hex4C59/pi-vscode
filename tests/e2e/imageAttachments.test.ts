@@ -178,9 +178,8 @@ scenario(
     });
 
     await step("切到图片模型，删除图片后确认读取错误", async () => {
-      await ui.openSettings();
+      await ui.openModelPicker();
       await ui.selectModel(`e2e/${imageModel}`);
-      await ui.backToChat();
       await ui.waitForModel();
       await unlink(path);
       await verifyFailure(`${basename(path)}：文件已删除`);

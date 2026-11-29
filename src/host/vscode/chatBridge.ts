@@ -3,6 +3,8 @@ import {
   maxReferences,
   type HostToWebview,
   type SidebarModel,
+  type SidebarPluginScope,
+  type SidebarPluginsSnapshot,
   type SidebarSettingsCandidates,
   type SidebarSnapshot,
   type WebviewToHost,
@@ -10,6 +12,7 @@ import {
 import type { AgentCommand, AgentWritePreview } from "../../session/agentPort";
 import type { ChatSession, PromptMode } from "../../session/chatSession";
 import type { SessionSummary } from "../../session/sessionHistory";
+import type { PiPlugins } from "../pi/piPlugins";
 import type { Attachments } from "./attachments";
 import type { DiagnosticSnapshot } from "./diagnostics";
 import type { SelectionLocation, SelectionSnapshot } from "./selection";
@@ -137,6 +140,10 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "open_reference":
           case "open_pi_terminal":
           case "open_write_preview":
+          case "read_plugins":
+          case "install_plugin":
+          case "remove_plugin":
+          case "update_plugins":
           case "dialog":
             return;
         }
@@ -172,6 +179,7 @@ export interface ChatHostWorkbench {
 
 export interface ChatHostDependencies extends ChatHostWorkbench {
   session: ChatSession;
+  plugins?: Pick<PiPlugins, "read" | "install" | "remove" | "update">;
   attachments: Attachments | undefined;
   /** 由工作台交付用户明确选择的本地图片。 */
   pickImage(): Promise<string | undefined>;
@@ -194,6 +202,17 @@ function isModel(value: unknown): value is SidebarModel {
 
 function isRequestId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
+}
+
+function isPluginScope(value: unknown): value is SidebarPluginScope {
+  return value === "user" || value === "project";
+}
+
+function pluginSource(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.includes("\0")) return;
+  const source = value.trim();
+  if (!source || source.length > 4096) return;
+  return source;
 }
 
 /** 只把侧栏的两种运行中提交方式当作插话或追加，其他值按普通提问处理。 */
@@ -235,6 +254,19 @@ export function createChatHost(dependencies: ChatHostDependencies) {
               type: "settings_result",
               requestId,
               sessionId: originSession(),
+              ok: false,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        );
+      };
+
+      const plugins = (requestId: string, run: () => Promise<SidebarPluginsSnapshot>) => {
+        run().then(
+          (snapshot) => send({ type: "plugins_result", requestId, ok: true, plugins: snapshot }),
+          (error: unknown) =>
+            send({
+              type: "plugins_result",
+              requestId,
               ok: false,
               error: error instanceof Error ? error.message : String(error),
             }),
@@ -480,6 +512,38 @@ export function createChatHost(dependencies: ChatHostDependencies) {
           case "set_thinking_level":
             if (!isRequestId(message.requestId) || typeof message.level !== "string") return;
             settings(message.requestId, () => session.setThinkingLevel(message.level));
+            return;
+          case "read_plugins":
+            if (!isRequestId(message.requestId) || !dependencies.plugins) return;
+            plugins(message.requestId, () => dependencies.plugins!.read());
+            return;
+          case "install_plugin": {
+            const source = pluginSource(message.source);
+            if (
+              !isRequestId(message.requestId) ||
+              !source ||
+              !isPluginScope(message.scope) ||
+              !dependencies.plugins
+            )
+              return;
+            plugins(message.requestId, () => dependencies.plugins!.install(source, message.scope));
+            return;
+          }
+          case "remove_plugin": {
+            const source = pluginSource(message.source);
+            if (
+              !isRequestId(message.requestId) ||
+              !source ||
+              !isPluginScope(message.scope) ||
+              !dependencies.plugins
+            )
+              return;
+            plugins(message.requestId, () => dependencies.plugins!.remove(source, message.scope));
+            return;
+          }
+          case "update_plugins":
+            if (!isRequestId(message.requestId) || !dependencies.plugins) return;
+            plugins(message.requestId, () => dependencies.plugins!.update());
             return;
           case "dialog":
             if (typeof message.id !== "string") return;

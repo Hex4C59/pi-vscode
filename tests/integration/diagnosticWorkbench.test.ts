@@ -6,6 +6,7 @@ import { expect, test, vi } from "vitest";
 import type * as vscode from "vscode";
 import { PiChatView } from "../../src/host/vscode/chatView";
 import { createChatHost } from "../../src/host/vscode/chatBridge";
+import type { PiPlugins } from "../../src/host/pi/piPlugins";
 import type { ChatSession } from "../../src/session/chatSession";
 
 const api = vi.hoisted(() => ({
@@ -49,6 +50,7 @@ test.skipIf(process.platform === "win32")(
         folder.uri,
         folder,
         { dispose: vi.fn() } as unknown as ChatSession,
+        {} as PiPlugins,
         () => {},
       );
       api.window.activeTextEditor = undefined;

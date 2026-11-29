@@ -74,6 +74,22 @@ export interface SidebarSettingsCandidates {
   thinkingLevels: string[];
 }
 
+export type SidebarPluginScope = "user" | "project";
+
+/** 设置页展示的 Pi 包配置，不携带设置文件中的其他字段。 */
+export interface SidebarPluginPackage {
+  source: string;
+  scope: SidebarPluginScope;
+  filtered: boolean;
+  installedPath?: string;
+}
+
+/** Pi 插件设置的一次完整快照。 */
+export interface SidebarPluginsSnapshot {
+  workspaceAvailable: boolean;
+  packages: SidebarPluginPackage[];
+}
+
 export const maxReferences = 4;
 export const maxImageBytes = 5 * 1024 * 1024;
 
@@ -171,6 +187,9 @@ export type HostToWebview =
     ))
   | ({ type: "settings_result"; requestId: string; sessionId: string } & (
       { ok: true; candidates: SidebarSettingsCandidates } | { ok: false; error: string }
+    ))
+  | ({ type: "plugins_result"; requestId: string } & (
+      { ok: true; plugins: SidebarPluginsSnapshot } | { ok: false; error: string }
     ));
 
 export type WebviewToHost =
@@ -213,4 +232,18 @@ export type WebviewToHost =
   | { type: "read_settings"; requestId: string }
   | { type: "set_model"; requestId: string; model: SidebarModel }
   | { type: "set_permission_mode"; mode: SidebarPermissionMode }
-  | { type: "set_thinking_level"; requestId: string; level: string };
+  | { type: "set_thinking_level"; requestId: string; level: string }
+  | { type: "read_plugins"; requestId: string }
+  | {
+      type: "install_plugin";
+      requestId: string;
+      source: string;
+      scope: SidebarPluginScope;
+    }
+  | {
+      type: "remove_plugin";
+      requestId: string;
+      source: string;
+      scope: SidebarPluginScope;
+    }
+  | { type: "update_plugins"; requestId: string };

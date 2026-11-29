@@ -16,7 +16,7 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 
 | 入口 | 职责 |
 | --- | --- |
-| [src/extension.ts](src/extension.ts) | 选择第一个工作区文件夹，从 `workspaceState` 读会话目标，组装启动器、会话、历史查询和终端回调。 |
+| [src/extension.ts](src/extension.ts) | 选择第一个工作区文件夹，从 `workspaceState` 读会话目标，组装启动器、会话、历史查询、插件服务和终端回调。 |
 | [src/host/vscode/chatView.ts](src/host/vscode/chatView.ts) | 注册 Webview 视图、管理页面绑定，用 VS Code 打开选区位置和选择本地图片。 |
 | [src/host/vscode/chatBridge.ts](src/host/vscode/chatBridge.ts) | 校验页面动作，接会话与工作台入口；绑定先发快照、只订阅一次，私有回执只回发起页面。 |
 | [src/host/vscode/chatHtml.ts](src/host/vscode/chatHtml.ts) | 输出带 CSP 的 React 挂载点、样式和脚本地址。 |
@@ -31,6 +31,8 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | [src/host/pi/piSessionHistory.ts](src/host/pi/piSessionHistory.ts) | 用 Pi SDK 查询当前工作区的会话目录，解析会话目录配置。 |
 | [src/host/pi/piRpc.ts](src/host/pi/piRpc.ts) | 管理 Pi 子进程，按 LF 分帧、按请求 ID 和命令名匹配响应，单独回应扩展弹窗。 |
 | [src/host/pi/piLauncher.ts](src/host/pi/piLauncher.ts) | 按随包清单定位 CLI，从宿主 PATH 解析 Node，生成会话恢复参数并为 RPC 加载写入审批扩展。 |
+| [src/host/pi/piPlugins.ts](src/host/pi/piPlugins.ts) | 串行调用独立 worker，读取、安装、移除和更新 Pi 插件包，返回按作用域归类的清单。 |
+| [src/host/pi/piPluginsWorker.ts](src/host/pi/piPluginsWorker.ts) | 在 ESM 进程中通过 Pi SDK 读写 `settings.json`；本地来源移除前按作用域目录还原为绝对路径。 |
 | [src/host/pi/toolPermissions.ts](src/host/pi/toolPermissions.ts) | 在 Pi 工具调用前应用只读、确认或自动模式；确认模式保留 `edit`、`write` 的写入前 Diff，写前复核原文。 |
 | [src/host/pi/toolPermissionsProtocol.ts](src/host/pi/toolPermissionsProtocol.ts) | 约定启动模式、权限就绪事件和带调用 ID 的工具确认。 |
 | [src/host/vscode/piTerminal.ts](src/host/vscode/piTerminal.ts) | 用终端启动参数打开原生 Pi 终端，并登记释放。 |
@@ -40,7 +42,7 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | [src/webview/composer.tsx](src/webview/composer.tsx)、[commandQuery.ts](src/webview/commandQuery.ts)、[fileReferenceQuery.ts](src/webview/fileReferenceQuery.ts) | 定位光标处的 `/` 命令和 `@` 文件查询，共用候选交互，处理截图粘贴、运行中的插话与追加模式、队列区、选区跳转、引用移除和输入法。 [侧栏样式](media/chat.css) |
 | [src/webview/transcript/transcriptView.tsx](src/webview/transcript/transcriptView.tsx)、[dialogView.tsx](src/webview/dialogView.tsx) | 渲染净化后的 Markdown、工具卡片与待答提示。 |
 | [src/webview/permissionPicker.tsx](src/webview/permissionPicker.tsx) | 在输入区显示所选与生效权限，空闲时可切换。 |
-| [src/webview/sessionPicker.tsx](src/webview/sessionPicker.tsx)、[settingsView.tsx](src/webview/settingsView.tsx) | 顶部会话控件与设置页；操作用性来自会话状态。 |
+| [src/webview/sessionPicker.tsx](src/webview/sessionPicker.tsx)、[settingsView.tsx](src/webview/settingsView.tsx) | 顶部会话控件与插件设置页；设置页显示来源、作用域与安装路径，安装、移除和更新由独立插件状态驱动。 |
 
 ## 状态归属
 
@@ -49,7 +51,8 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 - **Webview** 用 `setState()` 保存草稿文字和所选引用，页面重建时用 `getState()` 恢复。文字和引用共用编辑版本，匹配的成功回执只清空提交时未再编辑的草稿。
 - **引用**由宿主实例签发。页面仅保存标识和显示信息；图片缩略图按引用标识向宿主请求 data URL，预览只留在页面内存，重开页面后重新取。宿主保存选区坐标与快照、明确选中的图片路径，以及粘贴时校验过的截图字节。会话在 `working` 阶段读取文件的当前磁盘内容并按选择顺序拼接文字引用，剪贴板图片使用已保存的快照。选图与粘贴共用文件头检测，当前模型支持图片时通过 Pi 的 `prompt.images` 发送。更换宿主实例后需要重新添加附件。
 - **粘贴截图**由输入框的 `paste` 事件触发，暂缓发送直至图片读取和签发完成。开始读取时推进草稿版本，旧提问的回执不会清空正在添加图片的草稿。宿主同时保留页面使用的剪贴板图片和本次签发的图片，用于页面回收期间的恢复。
-- **设置**的确认值来自 `ChatSession` 的 `get_state`；候选从当前连接读取，成功回执带会话 ID，页面据此拒绝旧会话的迟到结果。
+- **设置**的确认值来自 `ChatSession` 的 `get_state`；候选从当前连接读取，成功回执带会话 ID，页面据此拒绝旧会话的迟到结果。模型与档位在输入区的模型面板修改，不再占用设置页。
+- **插件设置**由宿主 `PiPlugins` 串行交给独立 worker，使用 Pi SDK 读取用户级和当前项目级 `packages` 并执行安装、移除与更新。页面只保存最近一次成功清单、当前请求标识、操作名和错误；失败不清空清单。项目级写入依赖已激活工作区的项目信任，变更提示下次启动 Pi 生效。
 - **队列**以 Pi 的 `queue_update` 为准。宿主只保留最近一次事件给的插话与追加文本，`agent_settled`、会话切换和断开时清空。普通提问只在空闲时提交，插话与追加只在运行中提交。停止全部先发 `clear_queue` 再发 `abort`，取回的文字通过 `draft_append` 接在页面草稿后。
 - **命令候选**随当前 Pi 会话读取，和「＋ 命令」共用扩展命令目录。页面按请求 ID、会话 ID 和草稿版本接受候选。补全在页面替换命令名，再经提问路径提交执行。
 - **工具权限**由工作区保存选择，`ChatSession` 分开记录所选和生效模式。启动参数把模式交给随包权限扩展，Pi 适配器确认就绪后才开放操作。空闲切换时等旧进程退出，再按明确的文件或 ID 目标恢复会话；未落盘的模型与推理档位在连接完成前恢复。只读只信任内置读取与搜索工具的来源，扩展同名覆盖仍需确认或被阻止。

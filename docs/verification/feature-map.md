@@ -124,15 +124,16 @@
 | 记下会话文件路径，删除该文件后重载窗口 | `#session`、`.entry.notice` | 侧栏接续最近的可读会话，出现「原会话文件不可用」的说明；会话 ID 与 Pi 的 `get_state` 一致 |
 | 继续发送提问 | `#prompt` | 内容写入新会话文件，工作台没有新增未处理异常通知 |
 
-## E2E-12 设置模型与推理档位
+## E2E-12 在设置页管理用户级和项目级 Pi 插件
 
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
-| 连接后打开 Settings | `#settings-open`、`#settings`、`#settings-model-select` | 候选含当前 Pi 可用模型；确认值是 Pi 报告的模型与档位 |
-| 选择扩展注册的推理模型 | `#settings-model-select`、`#settings-model`、`#settings-thinking-select` | 确认值变为该模型，档位候选换成它的集合，扩展记录里的 Pi 状态一致 |
-| 选择 `high` | `#settings-thinking-select`、`#settings-thinking-level` | 页面与扩展记录都为 `high`；会话文件里的 `model_change`、`thinking_level_change` 一致 |
-| 收起再打开侧栏 | `#session`、`#settings-model`、`#settings-thinking-level` | 页面重建后仍是同一会话与同一档位 |
-| 新建会话并从选择器切回 | `#new-session`、`#session` | 候选随会话刷新，切回后恢复该会话的档位 |
+| 连接后打开 Settings | `#settings-open`、`#settings`、`.plugin-row` | 清单来自 Pi 的用户级与当前项目级 `packages` 配置，每项显示来源和作用域；页面不再出现模型或档位下拉框 |
+| 把侧栏调到 280、320、400 px | `.settings-section-heading`、`.plugin-install`、`.plugin-row` | 工具栏、来源输入和插件行不横向溢出，长来源和路径可换行 |
+| 输入本地插件路径，选择「用户」并安装 | `#plugin-source`、`#plugin-scope`、`#plugin-install` | 清单出现该用户级插件；用户级 `settings.json` 的 `packages` 记录 Pi 归一化后的来源 |
+| 移除项目级插件 | `.plugin-row .plugin-remove` | 只从当前项目的 `.pi/settings.json` 移除，用户级设置保持不变 |
+| 移除刚安装的用户级本地插件 | `.plugin-row .plugin-remove` | 按作用域基准目录还原来源后移除，清单和用户级设置都不再包含它 |
+| 点击「更新全部」，再返回对话 | `#plugins-update`、`#settings-back`、`#composer` | 更新完成后保留剩余清单，返回后输入区可用 |
 
 ## E2E-13 提交后编辑草稿
 
@@ -305,7 +306,7 @@
 
 新版验收证据待补。旧版运行记录见[016 验收记录](../increments/016-composer-model-picker/verification.md)。
 
-模型变更与档位变更的会话文件记录，以及重开侧栏、切回旧会话后的确认值，继续由 E2E-12 核对。
+模型变更与档位变更的 Pi 记录由 E2E-32 核对；重开侧栏和切回旧会话的旧版验收记录保留在[016 验收记录](../increments/016-composer-model-picker/verification.md)。
 
 ## E2E-33 从编辑器标题栏用 Pi 图标打开侧栏
 

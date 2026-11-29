@@ -13,7 +13,8 @@ export interface PiLaunch {
   permissionMode?: ToolPermissionMode;
 }
 
-function resolveNode(env: NodeJS.ProcessEnv): string {
+/** 从宿主 PATH 解析真正的 Node.js，避免把 Electron 当成 worker 运行时。 */
+export function resolveNode(env: NodeJS.ProcessEnv): string {
   const windows = process.platform === "win32";
   const pathKey = windows
     ? (Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH")

@@ -19,8 +19,9 @@
 | 015 | execution-view | done | 相邻工具调用合并为执行记录，收起时看进度和失败数，展开后逐步排查。 |
 | 016 | composer-model-picker | in-progress | 从模型按钮打开紧凑浮窗，展开标题切换会话模型，拖动三色滑块预览档位并在松手时提交，保留草稿和附件。 |
 | 017 | image-preview | done | 图片附件在引用区显示为缩略图卡片，支持展开、收起和移除，页面重开后重新取预览。 |
+| 018 | plugin-settings | done | 在侧栏设置中管理 Pi 插件包，支持查看、安装、移除和更新，并移除重复的模型设置。 |
 
-**下一个可用编号：018**
+**下一个可用编号：019**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

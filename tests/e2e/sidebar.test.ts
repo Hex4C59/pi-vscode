@@ -552,22 +552,21 @@ scenario(
   "AC-05",
   "扩展模型调用工具并在钩子中通知",
   async ({ ui, desktop, directory, artifacts, step }) => {
-    await step("从 Settings 核对并切到扩展注册的模型", async () => {
-      await ui.openSettings();
-      const items = await ui.view<Array<{ value: string; label: string }>>(
-        `[...d.querySelectorAll('#settings-model-select option')]
-          .map(option => ({ value: option.value, label: option.textContent.trim() }))`,
+    await step("从输入区核对并切到扩展注册的模型", async () => {
+      await ui.openModelPicker();
+      const items = await ui.view<Array<{ provider: string; id: string }>>(
+        `[...d.querySelectorAll('#model-list .model-option')]
+          .map(option => ({ provider: option.dataset.provider, id: option.dataset.modelId }))`,
       );
       await writeFile(join(directory, "model.json"), JSON.stringify(items, null, 2));
       artifacts.push("model.json");
-      expect(items.some((item) => item.label === `${toolProvider}/${toolModel}`)).toBe(true);
+      expect(items).toContainEqual({ provider: toolProvider, id: toolModel });
       await ui.selectModel(`${toolProvider}/${toolModel}`);
-      const confirmed = await ui.view<{ provider: string; id: string }>(
-        `({ provider: d.querySelector('#settings-model')?.dataset.provider,
-            id: d.querySelector('#settings-model')?.dataset.modelId })`,
-      );
-      expect(confirmed).toEqual({ provider: toolProvider, id: toolModel });
-      await ui.backToChat();
+      expect(
+        await ui.view(
+          `d.querySelector('#model-effort-trigger')?.title.startsWith('${toolProvider}/${toolModel} ·')`,
+        ),
+      ).toBe(true);
     });
     await step("发送工具调用提问", async () => {
       await ui.click("#prompt");

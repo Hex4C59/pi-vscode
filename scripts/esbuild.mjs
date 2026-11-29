@@ -30,7 +30,16 @@ const toolPermissions = {
   entryPoints: ["src/host/pi/toolPermissions.ts"],
   outfile: "out/toolPermissions.js",
 };
-const builds = [host, webview, toolPermissions];
+const piPluginsWorker = {
+  ...shared,
+  entryPoints: ["src/host/pi/piPluginsWorker.ts"],
+  format: "esm",
+  platform: "node",
+  target: "node22",
+  external: ["@earendil-works/pi-coding-agent"],
+  outfile: "out/piPluginsWorker.mjs",
+};
+const builds = [host, webview, toolPermissions, piPluginsWorker];
 
 if (watch) {
   const contexts = await Promise.all(builds.map((options) => esbuild.context(options)));

@@ -261,33 +261,52 @@ export function workbench(cdp: Cdp, page: string) {
     await mouse(location.x, location.y, paneSession());
   }
 
-  /** 打开 Settings 并等候选加载完成。 */
+  /** 打开插件设置并等清单加载完成。 */
   async function openSettings() {
     await locateClick("#settings-open");
-    await until("设置页显示模型候选", () =>
-      view(`!!d.querySelector('#settings-model-select option') &&
-        !d.querySelector('#settings-loading')?.checkVisibility()`),
+    await until("设置页显示 Pi 插件", () =>
+      view(`!!d.querySelector('#plugin-source') &&
+        !d.querySelector('#plugins-loading')?.checkVisibility()`),
     );
   }
 
-  /** 从 Settings 选择模型并等 Pi 确认值更新。 */
+  /** 从输入区打开模型候选。 */
+  async function openModelPicker() {
+    await locateClick("#model-effort-trigger");
+    await until("模型弹窗打开", () =>
+      view(`d.querySelector('#model-popover')?.matches(':popover-open')`),
+    );
+    await until("模型标题可以展开", () => view(`!!d.querySelector('#model-current:enabled')`));
+    await locateClick("#model-current");
+    await until("模型候选展开", () => view(`d.querySelector('#model-list')?.checkVisibility()`));
+  }
+
+  /** 从输入区模型候选选择模型并等 Pi 确认值更新。 */
   async function selectModel(model = "e2e/fixture") {
     const [provider, ...rest] = model.split("/");
-    await view(
-      `(() => { const el = d.querySelector('#settings-model-select');
-        el.value = ${JSON.stringify(JSON.stringify({ provider, id: rest.join("/") }))};
-        el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`,
+    const id = rest.join("/");
+    const open = await view<boolean>(
+      `d.querySelector('#model-popover')?.matches(':popover-open') && d.querySelector('#model-list')?.checkVisibility()`,
     );
-    await until(`设置页显示 ${model}`, () =>
-      view(`d.querySelector('#settings-model')?.dataset.provider === ${JSON.stringify(provider)} &&
-        d.querySelector('#settings-model')?.dataset.modelId === ${JSON.stringify(rest.join("/"))}`),
+    if (!open) await openModelPicker();
+    const choice = `#model-list button[data-provider=${JSON.stringify(provider)}][data-model-id=${JSON.stringify(id)}]`;
+    await locateClick(choice);
+    await until(`输入区显示 ${model}`, () =>
+      view(
+        `d.querySelector('#model-effort-trigger')?.title.startsWith(${JSON.stringify(`${provider}/${id} ·`)})`,
+      ),
     );
   }
 
   /** 返回对话页。 */
   async function backToChat() {
-    await locateClick("#settings-back");
-    await until("回到对话页", () => view(`!d.querySelector('#settings')?.checkVisibility()`));
+    if (await view<boolean>(`d.querySelector('#settings')?.checkVisibility() ?? false`)) {
+      await locateClick("#settings-back");
+      await until("回到对话页", () => view(`!d.querySelector('#settings')?.checkVisibility()`));
+      return;
+    }
+    if (await view<boolean>(`d.querySelector('#model-popover')?.matches(':popover-open')`))
+      await key("Escape", "Escape", 27, 0, paneSession());
   }
 
   /** 选择框是否已经打开，用来确认侧栏按钮把选择器弹了出来。 */
@@ -591,6 +610,7 @@ export function workbench(cdp: Cdp, page: string) {
     showSidebar,
     waitForModel,
     openSettings,
+    openModelPicker,
     selectModel,
     backToChat,
     quickPickOpen,
