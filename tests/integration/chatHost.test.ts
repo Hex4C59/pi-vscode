@@ -8,16 +8,14 @@ import { createSettingsFixture } from "../fixtures/settingsSession";
 /** 只提供桥接用到的 VS Code 能力，避免测试依赖编辑器。 */
 function fakeVscode() {
   const messages: unknown[] = [];
-  const input = vi.fn<() => Promise<string | undefined>>();
   const quickPick = vi.fn<() => Promise<Record<string, unknown> | undefined>>();
   return {
     messages,
-    input,
     quickPick,
     api: {
-      showInputBox: input,
       showQuickPick: quickPick,
       showInformationMessage: vi.fn(),
+      writeClipboard: vi.fn<(text: string) => Promise<void>>().mockResolvedValue(),
     },
   };
 }
@@ -81,6 +79,22 @@ test("HOST-01 只接受合法动作并把快照交给页面", async () => {
     expect(plugins.install).not.toHaveBeenCalled();
     expect(plugins.remove).not.toHaveBeenCalled();
 
+    binding.receive({
+      type: "copy_code",
+      requestId: "invalid",
+      text: null,
+    } as unknown as WebviewToHost);
+    expect(vscode.api.writeClipboard).not.toHaveBeenCalled();
+    const code = "  if x < 2:\n\n    return '&amp;'";
+    binding.receive({ type: "copy_code", requestId: "copy", text: code });
+    await Promise.resolve();
+    expect(vscode.api.writeClipboard).toHaveBeenCalledWith(code);
+    expect(first).toContainEqual({ type: "copy_code_result", requestId: "copy", ok: true });
+    vscode.api.writeClipboard.mockRejectedValueOnce(new Error("无法写入剪贴板"));
+    binding.receive({ type: "copy_code", requestId: "retry", text: code });
+    await Promise.resolve();
+    expect(first).toContainEqual({ type: "copy_code_result", requestId: "retry", ok: false });
+
     binding.receive({ type: "read_plugins", requestId: "plugins-read" });
     await new Promise((resolve) => setImmediate(resolve));
     expect(first).toContainEqual({
@@ -99,9 +113,31 @@ test("HOST-01 只接受合法动作并把快照交给页面", async () => {
     await new Promise((resolve) => setImmediate(resolve));
     expect(plugins.install).toHaveBeenCalledWith("npm:@example/pi-tools", "project");
 
-    binding.receive({ type: "rename_session" });
+    expect(session.getSnapshot().status.pluginsPending).toBe(true);
+    binding.receive({ type: "apply_plugins", requestId: "apply" });
     await new Promise((resolve) => setImmediate(resolve));
-    expect(vscode.input).toHaveBeenCalledTimes(1);
+    expect(fixture.connections).toHaveLength(2);
+    fixture.connections[1]!.resolveState();
+    await new Promise((resolve) => setImmediate(resolve));
+    fixture.connections[1]!.resolveEntries();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(session.getSnapshot().status.pluginsPending).toBeFalsy();
+    expect(first).toContainEqual({
+      type: "plugins_applied",
+      requestId: "apply",
+      ok: true,
+      commands: [],
+    });
+
+    binding.receive({ type: "rename_session", sessionId: "different-session", name: "过期请求" });
+    expect(fixture.connections[1]!.calls).not.toContain("set_session_name");
+    binding.receive({
+      type: "rename_session",
+      sessionId: session.getSnapshot().status.session!.id,
+      name: "新标题",
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(fixture.connections[1]!.calls).toContain("set_session_name");
   } finally {
     binding.dispose();
     session.dispose();

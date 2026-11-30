@@ -35,6 +35,8 @@ test("LAUNCH-01 RPC 默认接续最近会话，原生终端保持原启动参数
       "--extension",
       join(root, "out", "toolPermissions.js"),
     ]);
+    expect(launch("rpc").env.PI_VSCODE_SESSION_PREFLIGHT).toBe("1");
+    expect(launch("tui").env.PI_VSCODE_SESSION_PREFLIGHT).toBeUndefined();
     expect(launch("rpc")).toHaveProperty("permissionMode", "confirm");
     expect(launch("tui").args).toEqual([cli, "--no-session"]);
     expect(launch("rpc").cwd).toBe(root);

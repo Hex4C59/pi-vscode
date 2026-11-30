@@ -66,6 +66,7 @@ function sessionArgs(target: SessionTarget | undefined): string[] {
 /** 为同一个工作区生成共享 Node、CLI 和环境的 RPC 与终端启动参数。 */
 export function createPiLauncher(extensionPath: string, cwd: string): PiLauncher {
   const env = { ...process.env };
+  delete env.PI_VSCODE_SESSION_PREFLIGHT;
   const nodePath = resolveNode(env);
   const cliPath = resolvePiCli(extensionPath);
   const toolPermissions = resolve(extensionPath, "out", "toolPermissions.js");
@@ -80,7 +81,10 @@ export function createPiLauncher(extensionPath: string, cwd: string): PiLauncher
         ? [cliPath, "--mode", "rpc", ...sessionArgs(target), "--extension", toolPermissions]
         : [cliPath, "--no-session"],
     cwd,
-    env: { ...env, ...(mode === "rpc" ? { PI_VSCODE_PERMISSION_MODE: permissionMode } : {}) },
+    env:
+      mode === "rpc"
+        ? { ...env, PI_VSCODE_PERMISSION_MODE: permissionMode, PI_VSCODE_SESSION_PREFLIGHT: "1" }
+        : { ...env },
     ...(mode === "rpc" ? { permissionMode } : {}),
   });
 }

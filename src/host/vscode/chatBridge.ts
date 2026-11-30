@@ -128,6 +128,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "search_files":
           case "search_commands":
           case "stop":
+          case "return_to_session":
           case "new_session":
           case "pick_session":
           case "rename_session":
@@ -136,10 +137,12 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
           case "attach_image":
           case "paste_image":
           case "image_preview":
+          case "copy_code":
           case "open_workspace_file":
           case "open_reference":
           case "open_pi_terminal":
           case "open_write_preview":
+          case "apply_plugins":
           case "read_plugins":
           case "install_plugin":
           case "remove_plugin":
@@ -169,7 +172,6 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
 
 /** 宿主需要的工作台能力；测试可以换成替身。 */
 export interface ChatHostWorkbench {
-  showInputBox(options: { prompt: string; value?: string }): Promise<string | undefined>;
   showQuickPick(
     items: Array<Record<string, unknown>>,
     options: { placeHolder: string; matchOnDescription?: boolean },
@@ -187,6 +189,8 @@ export interface ChatHostDependencies extends ChatHostWorkbench {
   pickDiagnostic(): Promise<DiagnosticSnapshot | undefined>;
   /** 读取当前编辑器的主选区。 */
   readSelection(): SelectionSnapshot | undefined;
+  /** 把用户选中的整段代码写入工作台剪贴板。 */
+  writeClipboard(text: string): PromiseLike<void>;
   /** 让编辑器聚焦记录的选区位置。 */
   openFile(location: { file: string; line?: number }): Promise<void>;
   openSelection(location: SelectionLocation): Promise<void>;
@@ -260,9 +264,16 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         );
       };
 
-      const plugins = (requestId: string, run: () => Promise<SidebarPluginsSnapshot>) => {
+      const plugins = (
+        requestId: string,
+        run: () => Promise<SidebarPluginsSnapshot>,
+        changed = true,
+      ) => {
         run().then(
-          (snapshot) => send({ type: "plugins_result", requestId, ok: true, plugins: snapshot }),
+          (snapshot) => {
+            if (changed) session.markPluginsPending();
+            send({ type: "plugins_result", requestId, ok: true, plugins: snapshot });
+          },
           (error: unknown) =>
             send({
               type: "plugins_result",
@@ -513,9 +524,19 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             if (!isRequestId(message.requestId) || typeof message.level !== "string") return;
             settings(message.requestId, () => session.setThinkingLevel(message.level));
             return;
+          case "apply_plugins": {
+            const { requestId } = message;
+            if (!isRequestId(requestId)) return;
+            void session.applyPlugins().then(
+              (commands) => send({ type: "plugins_applied", requestId, ok: true, commands }),
+              (error: unknown) =>
+                send({ type: "plugins_applied", requestId, ok: false, error: String(error) }),
+            );
+            return;
+          }
           case "read_plugins":
             if (!isRequestId(message.requestId) || !dependencies.plugins) return;
-            plugins(message.requestId, () => dependencies.plugins!.read());
+            plugins(message.requestId, () => dependencies.plugins!.read(), false);
             return;
           case "install_plugin": {
             const source = pluginSource(message.source);
@@ -575,6 +596,15 @@ export function createChatHost(dependencies: ChatHostDependencies) {
           case "image_preview":
             previewImage(message.id);
             return;
+          case "copy_code": {
+            const { requestId, text } = message;
+            if (!isRequestId(requestId) || typeof text !== "string") return;
+            void dependencies.writeClipboard(text).then(
+              () => send({ type: "copy_code_result", requestId, ok: true }),
+              () => send({ type: "copy_code_result", requestId, ok: false }),
+            );
+            return;
+          }
           case "open_workspace_file":
             if (typeof message.path !== "string") return;
             if (!attachments) {
@@ -594,9 +624,15 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             openReference(message.id);
             return;
           case "rename_session":
-            void session.renameSession((current) =>
-              dependencies.showInputBox({ prompt: "会话名称", value: current ?? "" }),
-            );
+            if (
+              typeof message.name === "string" &&
+              message.name.trim() &&
+              message.sessionId === session.getSnapshot().status.session?.id &&
+              typeof message.sessionId === "string"
+            ) {
+              const name = message.name.trim();
+              void session.renameSession(() => Promise.resolve(name));
+            }
             return;
           case "pick_command":
             void session.pickCommand(async (commands) => {
@@ -633,7 +669,11 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             });
             return;
           case "new_session":
-            void session.newSession();
+            void session.newSession(message.reuseEmpty === true);
+            return;
+          case "return_to_session":
+            if (Number.isSafeInteger(message.creationId) && message.creationId > 0)
+              void session.returnToSession(message.creationId).catch(showError);
             return;
           case "stop":
             void session.stop();

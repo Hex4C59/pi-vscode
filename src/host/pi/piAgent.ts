@@ -18,6 +18,7 @@ import type {
   AgentState,
   AgentToolCall,
   AgentUiRequest,
+  AssistantMetadata,
   PromptDisposition,
 } from "../../session/agentPort";
 import type { PiLaunch } from "./piLauncher";
@@ -42,6 +43,51 @@ function contentText(content: string | Array<{ type: string; text?: string }>): 
   return content.map((part) => (part.type === "text" ? (part.text ?? "") : "[图片]")).join("\n");
 }
 
+type PiMessage = Extract<SessionEntry, { type: "message" }>["message"];
+
+function messageTime(timestamp: number) {
+  return Number.isSafeInteger(timestamp) && timestamp >= 0 && timestamp <= 8_640_000_000_000_000
+    ? { timestamp }
+    : {};
+}
+
+function modelId(value: unknown) {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function assistantMetadata(
+  message: Extract<PiMessage, { role: "assistant" }>,
+  final: boolean,
+): AssistantMetadata {
+  const model = modelId(message.responseModel) ?? modelId(message.model);
+  // Pi 流式开始时的用量可能只是初始值，最终消息才确认本条用量。
+  const totalTokens = final ? message.usage?.totalTokens : undefined;
+  return {
+    ...messageTime(message.timestamp),
+    ...(model !== undefined && { model }),
+    ...(totalTokens !== undefined &&
+      Number.isSafeInteger(totalTokens) &&
+      totalTokens >= 0 && { totalTokens }),
+  };
+}
+
+function toolDuration(durationMs?: number) {
+  return durationMs !== undefined && Number.isFinite(durationMs) && durationMs >= 0
+    ? { durationMs }
+    : {};
+}
+
+function userMessage(message: Extract<PiMessage, { role: "user" }>) {
+  return { text: contentText(message.content), ...messageTime(message.timestamp) };
+}
+
+function assistantText(message: Extract<PiMessage, { role: "assistant" }>) {
+  return message.content
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("\n");
+}
+
 /** 把 Pi 的持久条目缩成会话层能用的最小数据。 */
 function historyEntry(entry: SessionEntry): AgentHistoryEntry {
   if (entry.type !== "message") return { type: "other", id: entry.id, parentId: entry.parentId };
@@ -51,7 +97,7 @@ function historyEntry(entry: SessionEntry): AgentHistoryEntry {
       type: "message",
       id: entry.id,
       parentId: entry.parentId,
-      message: { role: "user", text: contentText(message.content) },
+      message: { role: "user", ...userMessage(message) },
     };
   if (message.role === "assistant") {
     const tools: AgentToolCall[] = message.content
@@ -61,17 +107,14 @@ function historyEntry(entry: SessionEntry): AgentHistoryEntry {
         name: part.name,
         input: JSON.stringify(part.arguments, null, 2),
       }));
-    const text = message.content
-      .filter((part) => part.type === "text")
-      .map((part) => part.text)
-      .join("\n");
     return {
       type: "message",
       id: entry.id,
       parentId: entry.parentId,
       message: {
         role: "assistant",
-        text,
+        text: assistantText(message),
+        metadata: assistantMetadata(message, true),
         ...(message.stopReason === "error" && message.errorMessage
           ? { error: message.errorMessage }
           : {}),
@@ -90,6 +133,7 @@ function historyEntry(entry: SessionEntry): AgentHistoryEntry {
         name: message.toolName,
         output: contentText(message.content),
         isError: message.isError,
+        ...toolDuration(message.durationMs),
       },
     };
   return { type: "other", id: entry.id, parentId: entry.parentId };
@@ -122,6 +166,9 @@ function uiRequest(request: RpcExtensionUIRequest): AgentUiRequest | undefined {
       return { id, method, title: request.title, prefill: request.prefill };
     case "notify":
       return { id, method, message: request.message, level: request.notifyType };
+    case "setStatus":
+    case "setWidget":
+      return request;
     case "set_editor_text":
       return { id, method, text: request.text };
   }
@@ -138,20 +185,23 @@ function agentEvent(event: PiEvent): AgentEvent | undefined {
         type: event.type,
         queue: { steering: [...event.steering], followUp: [...event.followUp] },
       };
+    case "message_start":
+      if (event.message.role === "assistant")
+        return { type: "assistant_start", metadata: assistantMetadata(event.message, false) };
+      break;
     case "message_update":
       if (event.assistantMessageEvent.type === "text_delta")
         return { type: "assistant_delta", text: event.assistantMessageEvent.delta };
       break;
     case "message_end": {
-      if (event.message.role !== "assistant") break;
-      const { content, stopReason, errorMessage } = event.message;
+      const { message } = event;
+      if (message.role === "user") return { type: "user_message", ...userMessage(message) };
+      if (message.role !== "assistant") break;
       return {
         type: "assistant_end",
-        text: content
-          .filter((part) => part.type === "text")
-          .map((part) => part.text)
-          .join("\n"),
-        error: stopReason === "error" ? errorMessage : undefined,
+        text: assistantText(message),
+        error: message.stopReason === "error" ? message.errorMessage : undefined,
+        metadata: assistantMetadata(message, true),
       };
     }
     case "tool_execution_start":
@@ -173,6 +223,7 @@ function agentEvent(event: PiEvent): AgentEvent | undefined {
         callId: event.toolCallId,
         output: toolOutput(event.result),
         isError: event.isError,
+        ...toolDuration(event.durationMs),
       };
     case "extension_ui_request": {
       const request = uiRequest(event);
@@ -248,6 +299,11 @@ class PiConnection implements AgentConnection {
           : {}),
         thinkingLevel: data.thinkingLevel,
         sessionId: data.sessionId,
+        idleWithoutMessages:
+          data.messageCount === 0 &&
+          data.pendingMessageCount === 0 &&
+          data.isStreaming === false &&
+          data.isCompacting === false,
         ...(data.sessionFile ? { sessionFile: data.sessionFile } : {}),
         ...(data.sessionName ? { sessionName: data.sessionName } : {}),
       };
@@ -263,7 +319,19 @@ class PiConnection implements AgentConnection {
   /** 读取当前会话的持久条目和活跃叶子。 */
   async getEntries(): Promise<AgentHistory> {
     const { data } = await this.rpc.request({ type: "get_entries" });
-    return { entries: data.entries.map(historyEntry), leafId: data.leafId };
+    return {
+      entries: data.entries.map(historyEntry),
+      leafId: data.leafId,
+      initialSettingsOnly:
+        data.entries.length <= 2 &&
+        data.entries.every(
+          ({ type, parentId }, index, entries) =>
+            (type === "model_change" || type === "thinking_level_change") &&
+            parentId === (entries[index - 1]?.id ?? null) &&
+            type !== entries[index - 1]?.type,
+        ) &&
+        (data.entries.at(-1)?.id ?? null) === data.leafId,
+    };
   }
 
   /** 恢复另一条会话文件，保留 Pi 扩展取消的结果。 */

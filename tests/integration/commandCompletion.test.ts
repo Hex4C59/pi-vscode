@@ -60,9 +60,9 @@ function createFixture() {
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},
+    writeClipboard: async () => {},
     openFile: async () => {},
     openWritePreview: async () => {},
-    showInputBox: async () => undefined,
     showQuickPick: async () => undefined,
     showInformationMessage: () => {},
   });

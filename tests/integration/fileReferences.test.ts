@@ -1,7 +1,7 @@
 // 文件引用集成用例：用临时目录和可控 Pi 连接检查文件范围与提交准备。
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { setImmediate as flushIo } from "node:timers/promises";
 import { afterEach, expect, test, vi } from "vitest";
 import type { HostToWebview } from "../../src/contracts/sidebar";
@@ -63,7 +63,7 @@ function fileReferences(fixture: Awaited<ReturnType<typeof filesFixture>>) {
   return createAttachments({
     root: fixture.root,
     findFiles: async () => [...fixture.many.slice().reverse(), ...Object.values(fixture.files)],
-    owns: (path) => !path.startsWith(fixture.nested + "/"),
+    owns: (path) => !path.startsWith(fixture.nested + sep),
   });
 }
 
@@ -185,9 +185,9 @@ function createFixture(attachments: FileOperations) {
     readSelection: () => undefined,
     openSelection: async () => {},
     openPiTerminal: () => {},
+    writeClipboard: async () => {},
     openFile: async () => {},
     openWritePreview: async () => {},
-    showInputBox: async () => undefined,
     showQuickPick: async () => undefined,
     showInformationMessage: () => {},
   };

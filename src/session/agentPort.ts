@@ -18,6 +18,8 @@ export interface AgentState {
   supportsImages?: boolean;
   /** Pi 当前生效的推理档位。 */
   thinkingLevel?: string;
+  /** Pi 确认空闲，当前消息和待投递消息的数量均为零。 */
+  idleWithoutMessages?: boolean;
   /** Pi 确认的当前会话。 */
   sessionId: string;
   /** 会话文件；新建会话尚未写入时可能没有。 */
@@ -33,11 +35,31 @@ export interface AgentToolCall {
   input: string;
 }
 
+/** 本次助手回复的毫秒时间戳、模型标识及最终 token 用量。 */
+export interface AssistantMetadata {
+  timestamp?: number;
+  model?: string;
+  totalTokens?: number;
+}
+
 /** 从 Pi 持久条目里保留的会话记录。 */
 export type AgentHistoryMessage =
-  | { role: "user"; text: string }
-  | { role: "assistant"; text: string; error?: string; tools: AgentToolCall[] }
-  | { role: "tool_result"; callId: string; name: string; output: string; isError: boolean };
+  | { role: "user"; text: string; timestamp?: number }
+  | {
+      role: "assistant";
+      text: string;
+      error?: string;
+      tools: AgentToolCall[];
+      metadata?: AssistantMetadata;
+    }
+  | {
+      role: "tool_result";
+      callId: string;
+      name: string;
+      output: string;
+      isError: boolean;
+      durationMs?: number;
+    };
 
 /** 保留 id 和 parentId 才能从叶子回溯当前分支。 */
 export type AgentHistoryEntry =
@@ -46,6 +68,8 @@ export type AgentHistoryEntry =
 
 /** 一次会话快照的条目和活跃叶子。 */
 export interface AgentHistory {
+  /** 仅含 Pi 在初次打开会话时写入的模型和推理档位。 */
+  initialSettingsOnly?: boolean;
   entries: AgentHistoryEntry[];
   leafId: string | null;
 }
@@ -111,6 +135,13 @@ export type AgentUiRequest = { id: string } & (
   | { method: "input"; title: string; placeholder?: string }
   | { method: "editor"; title: string; prefill?: string }
   | { method: "notify"; message: string; level?: "info" | "warning" | "error" }
+  | { method: "setStatus"; statusKey: string; statusText?: string }
+  | {
+      method: "setWidget";
+      widgetKey: string;
+      widgetLines?: string[];
+      widgetPlacement?: "aboveEditor" | "belowEditor";
+    }
   | { method: "set_editor_text"; text: string }
 );
 
@@ -127,11 +158,13 @@ export type AgentEvent =
   | { type: "agent_start" }
   | { type: "queue_update"; queue: AgentQueue }
   | { type: "agent_settled"; aborted: boolean }
+  | { type: "user_message"; text: string; timestamp?: number }
+  | { type: "assistant_start"; metadata: AssistantMetadata }
   | { type: "assistant_delta"; text: string }
-  | { type: "assistant_end"; text: string; error?: string }
+  | { type: "assistant_end"; text: string; error?: string; metadata?: AssistantMetadata }
   | { type: "tool_start"; callId: string; name: string; input: string }
   | { type: "tool_update"; callId: string; output: string }
-  | { type: "tool_end"; callId: string; output: string; isError: boolean }
+  | { type: "tool_end"; callId: string; output: string; isError: boolean; durationMs?: number }
   | { type: "extension_ui_request"; request: AgentUiRequest }
   | { type: "extension_error"; error: string; extensionPath: string; event?: string }
   | { type: "startup_failed"; failure: AgentStartupFailure }

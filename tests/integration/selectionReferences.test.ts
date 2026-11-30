@@ -47,9 +47,9 @@ test("SELECTION-01 选区元数据只回发起绑定，重开后可按 ID 跳转
       readSelection,
       openSelection,
       showInformationMessage,
-      showInputBox: async () => undefined,
       showQuickPick: async () => undefined,
       openPiTerminal: () => {},
+      writeClipboard: async () => {},
       openFile: async () => {},
       openWritePreview: async () => {},
     });

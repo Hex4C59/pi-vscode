@@ -77,12 +77,6 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
         if (image.scheme !== "file") throw new Error("请选择本地图片。");
         return image.fsPath;
       },
-      showInputBox: async (options) =>
-        vscode.window.showInputBox({
-          ...options,
-          // 空白名称直接拦在输入框里，不写 Pi。
-          validateInput: (value) => (value.trim() ? undefined : "名称不能为空"),
-        }),
       showQuickPick: async (items, options) =>
         (await vscode.window.showQuickPick(items as unknown as vscode.QuickPickItem[], options)) as
           Record<string, unknown> | undefined,
@@ -136,6 +130,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
             }),
         );
       },
+      writeClipboard: (text) => vscode.env.clipboard.writeText(text),
       readSelection: () => readSelection(this.editor),
       openFile: async ({ file, line }) => {
         const position = line && line > 0 ? new vscode.Position(line - 1, 0) : undefined;

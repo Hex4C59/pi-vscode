@@ -22,6 +22,7 @@ async function withRpc(
     await run(rpc, events, closed.promise);
   } finally {
     rpc.dispose();
+    await rpc.waitForExit();
     await rm(cwd, { recursive: true, force: true });
   }
 }

@@ -1,5 +1,6 @@
 // 会话集成测试：从公开方法验证恢复、轮次状态和停止时序。
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -32,6 +33,7 @@ async function withSession(
   const cwd = await mkdtemp(join(tmpdir(), "pi-session-"));
   const messages: SessionUpdate[] = [];
   const session = new ChatSession({
+    fileExists: existsSync,
     workspace: { name: "fixture", path: cwd },
     initialTarget: { kind: "continue" },
     openPort: () => createPiAgent(launch(cwd)),
@@ -679,6 +681,108 @@ function createSwitchFixture() {
     calls: () => ({ newCalls, disposed }),
   };
 }
+
+test("新建等待覆盖身份和记录同步，过期回执与返回操作不会解锁下一次新建", async () => {
+  const fixture = createSettingsFixture();
+  const session = new ChatSession({
+    initialTarget: { kind: "continue" },
+    openPort: () => fixture.port,
+    remember: () => {},
+  });
+  try {
+    await connectSettings(session, fixture);
+    const first = session.newSession();
+    await flushIo();
+    const firstId = session.getSnapshot().status.pendingNewSessionId!;
+    expect(firstId).toEqual(expect.any(Number));
+    const firstConnection = fixture.connections[0]!;
+    firstConnection.resolveState({ ...firstConnection.state(), sessionId: "unconfirmed" });
+    await flushIo();
+    expect(session.getSnapshot().status).toMatchObject({
+      pendingNewSessionId: firstId,
+      session: { id: "session-a" },
+      actions: { canChangeSettings: false },
+    });
+
+    await session.returnToSession(firstId + 1);
+    expect(firstConnection.calls).not.toContain("dispose");
+    const returning = session.returnToSession(firstId);
+    await flushIo();
+    const current = fixture.connections[1]!;
+    current.resolveState();
+    await flushIo();
+    current.resolveEntries();
+    await returning;
+
+    const second = session.newSession();
+    await flushIo();
+    const secondId = session.getSnapshot().status.pendingNewSessionId!;
+    expect(secondId).not.toBe(firstId);
+    firstConnection.resolveEntries();
+    await first;
+    await session.returnToSession(firstId);
+    expect(current.calls).not.toContain("dispose");
+    expect(session.getSnapshot().status).toMatchObject({
+      pendingNewSessionId: secondId,
+      session: { id: "session-a" },
+      actions: { canPrompt: false },
+    });
+    current.resolveState({ ...current.state(), sessionId: "confirmed" });
+    await flushIo();
+    current.resolveEntries();
+    await second;
+    expect(session.getSnapshot().status).toMatchObject({
+      phase: "idle",
+      session: { id: "confirmed" },
+      actions: { canPrompt: true, canChangeSettings: true },
+    });
+    expect(session.getSnapshot().status.pendingNewSessionId).toBeUndefined();
+  } finally {
+    session.dispose();
+  }
+});
+
+test("NEW-EMPTY-01 欢迎页使用已就绪的空会话，显式新建获得独立 ID", async () => {
+  await withSession(async (session, cwd, updates) => {
+    const before = session.getSnapshot().status.session!.id;
+    updates.length = 0;
+    await session.newSession(true);
+    expect(session.getSnapshot().status.session?.id).toBe(before);
+    expect(await readFile(join(cwd, "commands"), "utf8")).not.toContain("new_session");
+    expect(
+      updates.some(
+        (update) => update.type === "status" && update.status.pendingNewSessionId !== undefined,
+      ),
+    ).toBe(false);
+    await session.newSession();
+    expect(session.getSnapshot().status.session?.id).not.toBe(before);
+  });
+});
+
+test.each(["命名", "已保存", "后台消息", "隐藏记录", "插件待应用"])(
+  "NEW-EMPTY-02 %s 的会话走 Pi 正常新建",
+  async (kind) => {
+    await withSession(async (session, cwd) => {
+      const before = session.getSnapshot().status.session!.id;
+      if (kind === "命名") await session.renameSession(async () => "项目");
+      if (kind === "已保存") await writeFile(join(cwd, "fixture-session.jsonl"), "");
+      if (kind === "后台消息") await writeFile(join(cwd, "message-count"), "1");
+      if (kind === "隐藏记录")
+        await writeFile(
+          join(cwd, "entries.json"),
+          JSON.stringify({
+            leafId: "note",
+            entries: [
+              { type: "custom", id: "note", parentId: null, customType: "extension-state" },
+            ],
+          }),
+        );
+      if (kind === "插件待应用") session.markPluginsPending();
+      await session.newSession(true);
+      expect(session.getSnapshot().status.session?.id).not.toBe(before);
+    });
+  },
+);
 
 test("SESSION-04 新建后恢复旧会话，切换串行且旧结果不写新快照", async () => {
   const fixture = createSwitchFixture();

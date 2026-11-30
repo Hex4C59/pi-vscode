@@ -76,6 +76,26 @@ test("PERMISSION-07 空会话切换权限保留模型与推理档位", async () 
   });
 }, 30000);
 
+test("NEW-EMPTY-03 使用空会话和独立新建都通过 Pi 确认的工具权限", async () => {
+  await withSession(async (session) => {
+    await session.setPermissionMode("read_only");
+    const before = session.getSnapshot().status;
+    await session.newSession(true);
+    expect(session.getSnapshot().status).toMatchObject({
+      session: before.session,
+      permissions: before.permissions,
+      model: before.model,
+    });
+    await session.newSession();
+    const after = session.getSnapshot().status;
+    expect(after.session?.id).not.toBe(before.session?.id);
+    expect(after).toMatchObject({
+      phase: "idle",
+      permissions: { selected: "read_only", applied: "read_only" },
+    });
+  });
+}, 30000);
+
 test("PERMISSION-08 会话落盘后切换权限仍保留历史和身份", async () => {
   await withSession(async (session) => {
     const id = session.getSnapshot().status.session?.id;

@@ -52,6 +52,10 @@ function getState() {
     model,
     thinkingLevel,
     sessionId,
+    isStreaming: active,
+    isCompacting: false,
+    messageCount: readJson("message-count") ?? 0,
+    pendingMessageCount: queue.steering.length + queue.followUp.length,
     ...(sessionFile ? { sessionFile } : {}),
     ...(sessionName ? { sessionName } : {}),
   };

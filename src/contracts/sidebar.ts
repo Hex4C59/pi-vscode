@@ -1,6 +1,15 @@
 // 侧栏页面契约，描述宿主和 Webview 之间传递的普通数据。
 export type SidebarEntry =
-  | { id: number; kind: "user" | "assistant" | "notice" | "error"; text: string }
+  | { id: number; kind: "user"; text: string; timestamp?: number }
+  | {
+      id: number;
+      kind: "assistant";
+      text: string;
+      timestamp?: number;
+      model?: string;
+      totalTokens?: number;
+    }
+  | { id: number; kind: "notice" | "error"; text: string }
   | {
       id: number;
       kind: "tool";
@@ -8,6 +17,7 @@ export type SidebarEntry =
       input: string;
       output: string;
       status: "running" | "done" | "error" | "stopped";
+      durationMs?: number;
     };
 
 export type SidebarPermissionMode = "read_only" | "confirm" | "auto";
@@ -37,7 +47,16 @@ export interface SidebarModel {
   id: string;
 }
 
+export interface PluginDisplay {
+  statuses: Array<{ key: string; text: string }>;
+  widgets: Array<{ key: string; lines: string[]; placement: "aboveEditor" | "belowEditor" }>;
+}
+
 export interface SidebarStatus {
+  /** 正在等待 Pi 确认的新建操作；用于从相应操作返回。 */
+  pendingNewSessionId?: number;
+  pluginDisplay?: PluginDisplay;
+  pluginsPending?: boolean;
   phase: "offline" | "starting" | "idle" | "running" | "stopping" | "working";
   workspace?: string;
   session?: SidebarSession;
@@ -164,6 +183,7 @@ export type HostToWebview =
   /** 把取回的队列文字接在当前草稿后，保留引用。 */
   | { type: "draft_append"; text: string }
   | { type: "prompt_result"; requestId: string; accepted: boolean; error?: string }
+  | { type: "copy_code_result"; requestId: string; ok: boolean }
   | { type: "reference_scope"; scopeId: string }
   | { type: "selection_added"; scopeId: string; reference: SidebarSelectionReference }
   | {
@@ -188,19 +208,21 @@ export type HostToWebview =
   | ({ type: "settings_result"; requestId: string; sessionId: string } & (
       { ok: true; candidates: SidebarSettingsCandidates } | { ok: false; error: string }
     ))
+  | ({ type: "plugins_applied"; requestId: string } & (
+      { ok: true; commands: string[] } | { ok: false; error: string }
+    ))
   | ({ type: "plugins_result"; requestId: string } & (
       { ok: true; plugins: SidebarPluginsSnapshot } | { ok: false; error: string }
     ));
 
 export type WebviewToHost =
+  | { type: "new_session"; reuseEmpty?: boolean }
   | {
       type:
         | "ready"
         | "connect"
         | "stop"
-        | "new_session"
         | "pick_session"
-        | "rename_session"
         | "pick_command"
         | "attach_selection"
         | "attach_image"
@@ -220,12 +242,16 @@ export type WebviewToHost =
       bytes: ArrayBuffer;
       retainedImageId?: string;
     }
-  /** 按引用标识取回图片预览；预览只存在页面内存，不随草稿保存。 */
+  /** 仅响应当前正在等待的新建操作。 */
+  | { type: "return_to_session"; creationId: number }
+  | { type: "rename_session"; sessionId: string; name: string }
+  /** 把引用交给工作台的图片预览。 */
   | { type: "image_preview"; id: string }
   | { type: "attach_diagnostic"; requestId: string; scopeId: string }
   | { type: "search_files"; requestId: string; scopeId: string; query: string }
   | { type: "search_commands"; requestId: string; sessionId: string; query: string }
   | { type: "open_workspace_file"; path: string }
+  | { type: "copy_code"; requestId: string; text: string }
   | { type: "open_reference"; id: string }
   | { type: "dialog"; id: string; value: string | boolean | null }
   | { type: "open_write_preview"; id: string }
@@ -233,6 +259,7 @@ export type WebviewToHost =
   | { type: "set_model"; requestId: string; model: SidebarModel }
   | { type: "set_permission_mode"; mode: SidebarPermissionMode }
   | { type: "set_thinking_level"; requestId: string; level: string }
+  | { type: "apply_plugins"; requestId: string }
   | { type: "read_plugins"; requestId: string }
   | {
       type: "install_plugin";

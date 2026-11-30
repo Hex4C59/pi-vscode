@@ -158,6 +158,54 @@ function createPort() {
   };
 }
 
+test("NEW-EMPTY-P01 连点新建只执行第一次意图，复用要求状态和历史均有明确确认", async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      fc.array(fc.boolean(), { minLength: 1, maxLength: 12 }),
+      fc.option(fc.boolean(), { nil: undefined }),
+      fc.option(fc.boolean(), { nil: undefined }),
+      fc.boolean(),
+      async (clicks, idleWithoutMessages, initialSettingsOnly, saved) => {
+        const fixture = createPort();
+        let creations = 0;
+        const session = new ChatSession({
+          workspace: { name: "fixture", path: "/fixture" },
+          initialTarget: { kind: "continue" },
+          remember: () => {},
+          fileExists: () => saved,
+          openPort: () => ({
+            open: (emit) => ({
+              ...fixture.port.open(emit),
+              getState: async () => ({ ...idleState, idleWithoutMessages }),
+              getEntries: async () => ({ entries: [], leafId: null, initialSettingsOnly }),
+              newSession: async () => {
+                creations++;
+                return { cancelled: true };
+              },
+            }),
+          }),
+        });
+        try {
+          await session.connect();
+          await Promise.all(clicks.map((reuse) => session.newSession(reuse)));
+          expect(creations).toBe(
+            clicks[0] && idleWithoutMessages && initialSettingsOnly && !saved ? 0 : 1,
+          );
+          expect(session.getSnapshot().status).toMatchObject({
+            phase: "idle",
+            session: { id: idleState.sessionId },
+          });
+          expect(session.getSnapshot().status.pendingNewSessionId).toBeUndefined();
+        } finally {
+          session.dispose();
+          fixture.end();
+        }
+      },
+    ),
+    { numRuns: 300 },
+  );
+});
+
 test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连接", async () => {
   const seed = process.env.FC_SEED;
   const path = process.env.FC_PATH;

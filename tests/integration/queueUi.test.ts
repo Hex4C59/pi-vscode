@@ -12,7 +12,6 @@ const composerProps = {
   canSend: true,
   canStop: false,
   canEnqueue: false,
-  queueMode: "steer" as const,
   isPastingImage: false,
   references: [],
   imagePreviews: {},
@@ -26,7 +25,6 @@ const composerProps = {
   onChooseCommand: noop,
   onOpenReference: noop,
   onRemoveReference: noop,
-  onQueueMode: noop,
   onSubmit: noop,
   onStop: noop,
 };
@@ -55,21 +53,20 @@ test("QUEUE-06 运行中显示队列列表和插话、追加切换", () => {
       canSend: true,
       canStop: true,
       canEnqueue: true,
-      queueMode: "follow_up",
+      draft: "新的想法",
       queue,
     }),
   );
   expect(running).toContain('id="queue-mode"');
-  expect(running).toContain('id="mode-steer"');
-  expect(running).toContain('id="mode-follow-up"');
-  expect(running).toContain('aria-pressed="false"');
-  expect(running).toContain('aria-pressed="true"');
+  expect(running).toContain('id="queue-follow-up"');
+  expect(running).toContain('id="queue-steer"');
+  expect(running).toContain('aria-haspopup="menu"');
   expect(running).toContain('id="queue"');
   expect(running).toContain('data-kind="steering"');
   expect(running).toContain('data-kind="follow_up"');
   expect(running).toContain("先看这里");
   expect(running).toContain("完成后再总结");
-  expect(running).toMatch(/id="send"[^>]*aria-label="追加"/);
+  expect(running).not.toContain('id="send"');
 
   const idle = renderToStaticMarkup(createElement(Composer, composerProps));
   expect(idle).not.toContain('id="queue-mode"');

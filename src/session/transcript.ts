@@ -1,5 +1,5 @@
 // 记录：把 Pi 的持久条目和实时事件整理成侧栏使用的聊天与工具记录。
-import type { AgentHistory } from "./agentPort";
+import type { AgentHistory, AssistantMetadata } from "./agentPort";
 
 type ToolEntry = Extract<TranscriptEntry, { kind: "tool" }>;
 type TextEntry = Exclude<TranscriptEntry, ToolEntry>;
@@ -7,7 +7,9 @@ const outputLimit = 12_000;
 
 /** 侧栏记录；页面会按 id 增量更新同一条记录。 */
 export type TranscriptEntry =
-  | { id: number; kind: "user" | "assistant" | "notice" | "error"; text: string }
+  | { id: number; kind: "user"; text: string; timestamp?: number }
+  | ({ id: number; kind: "assistant"; text: string } & AssistantMetadata)
+  | { id: number; kind: "notice" | "error"; text: string }
   | {
       id: number;
       kind: "tool";
@@ -15,6 +17,7 @@ export type TranscriptEntry =
       input: string;
       output: string;
       status: "running" | "done" | "error" | "stopped";
+      durationMs?: number;
     };
 
 function preview(text: string) {
@@ -30,6 +33,7 @@ export class Transcript {
   private entries: TranscriptEntry[] = [];
   private readonly tools = new Map<string, ToolEntry>();
   private assistant?: TextEntry;
+  private assistantStart?: AssistantMetadata;
   private runError?: string;
   private nextId = 0;
 
@@ -38,6 +42,7 @@ export class Transcript {
     this.entries = [];
     this.tools.clear();
     this.assistant = undefined;
+    this.assistantStart = undefined;
     this.runError = undefined;
   }
 
@@ -62,12 +67,15 @@ export class Transcript {
     for (const entry of branch) {
       if (entry.type !== "message") continue;
       const { message } = entry;
-      if (message.role === "user") this.append("user", message.text);
+      if (message.role === "user") this.recordUser(message.text, message.timestamp);
       else if (message.role === "assistant") {
-        if (message.text) this.append("assistant", message.text);
+        if (message.text) this.writeText("assistant", message.text, message.metadata);
         for (const tool of message.tools) this.startTool(tool.id, tool.name, tool.input);
         if (message.error) this.runError = message.error;
-      } else this.endResult(message.callId, message.name, message.output, message.isError);
+      } else {
+        if (!this.tools.has(message.callId)) this.startTool(message.callId, message.name, "");
+        this.endTool(message.callId, message.output, message.isError, message.durationMs);
+      }
     }
     // 没有工具结果的调用说明当时被中止或异常结束。
     for (const tool of this.tools.values()) this.setEntry({ ...tool, status: "error" });
@@ -77,38 +85,44 @@ export class Transcript {
 
   /** 添加一条不需要增量更新的记录。 */
   append(kind: TextEntry["kind"], text: string): TranscriptEntry {
-    const entry: TextEntry = { id: ++this.nextId, kind, text: preview(text) };
-    this.entries.push(entry);
-    return copy(entry);
+    return copy(this.writeText(kind, preview(text)));
+  }
+
+  /** 用 Pi 投递的消息写入用户记录，已显示的提问沿用原 ID。 */
+  recordUser(text: string, timestamp?: number, id?: number): TranscriptEntry {
+    return copy(
+      this.writeText("user", preview(text), timestamp === undefined ? {} : { timestamp }, id),
+    );
+  }
+
+  /** 有文字增量时再显示助手，单纯调用工具不会产生空的回复行。 */
+  startAssistant(metadata: AssistantMetadata) {
+    this.assistantStart = metadata;
   }
 
   /** 追加助手流式文本，首次出现时创建记录。 */
   appendAssistantDelta(text: string): TranscriptEntry {
-    if (!this.assistant) {
-      this.assistant = { id: ++this.nextId, kind: "assistant", text: "" };
-      this.entries.push(this.assistant);
-    }
-    this.assistant = { ...this.assistant, text: this.assistant.text + text };
-    this.setEntry(this.assistant);
+    this.assistant = this.writeText(
+      "assistant",
+      (this.assistant?.text ?? "") + text,
+      this.assistantStart,
+      this.assistant?.id,
+    );
     return copy(this.assistant);
   }
 
-  /** 用最终助手消息校正流式文本。 */
-  finishAssistant(text: string, error?: string): TranscriptEntry | undefined {
+  /** 用最终助手消息校正正文和元数据。 */
+  finishAssistant(
+    text: string,
+    error?: string,
+    metadata?: AssistantMetadata,
+  ): TranscriptEntry | undefined {
     this.runError = error;
-    if (!this.assistant) {
-      if (!text) return undefined;
-      this.assistant = { id: ++this.nextId, kind: "assistant", text: preview(text) };
-      this.entries.push(this.assistant);
-      const result = copy(this.assistant);
-      this.assistant = undefined;
-      return result;
-    }
-    this.assistant = { ...this.assistant, text: preview(text) };
-    this.setEntry(this.assistant);
-    const result = copy(this.assistant);
+    const id = this.assistant?.id;
     this.assistant = undefined;
-    return result;
+    this.assistantStart = undefined;
+    if (id === undefined && !text) return undefined;
+    return copy(this.writeText("assistant", text, metadata, id));
   }
 
   /** 工具开始时创建卡片，后续按调用 ID 更新。 */
@@ -137,13 +151,19 @@ export class Transcript {
   }
 
   /** 结束工具并记录成功或失败。 */
-  endTool(callId: string, output: string, isError: boolean): TranscriptEntry | undefined {
+  endTool(
+    callId: string,
+    output: string,
+    isError: boolean,
+    durationMs?: number,
+  ): TranscriptEntry | undefined {
     const entry = this.tools.get(callId);
     if (!entry) return undefined;
     const next = {
       ...entry,
       output: preview(output),
       status: isError ? "error" : "done",
+      ...(durationMs !== undefined && { durationMs }),
     } as ToolEntry;
     this.tools.delete(callId);
     this.setEntry(next);
@@ -153,6 +173,7 @@ export class Transcript {
   /** 收尾本轮仍未完成的工具，并返回需要发给页面的记录。 */
   finishRun(aborted: boolean): TranscriptEntry[] {
     this.assistant = undefined;
+    this.assistantStart = undefined;
     const changed: TranscriptEntry[] = [];
     for (const tool of [...this.tools.values()]) {
       const next = { ...tool, status: aborted ? "stopped" : "error" } as ToolEntry;
@@ -165,9 +186,16 @@ export class Transcript {
     return changed;
   }
 
-  private endResult(callId: string, name: string, output: string, isError: boolean) {
-    if (!this.tools.has(callId)) this.startTool(callId, name, "");
-    this.endTool(callId, output, isError);
+  private writeText(
+    kind: TextEntry["kind"],
+    text: string,
+    metadata?: AssistantMetadata,
+    id?: number,
+  ): TextEntry {
+    const entry = { id: id ?? ++this.nextId, kind, text, ...metadata };
+    if (id === undefined) this.entries.push(entry);
+    else this.setEntry(entry);
+    return entry;
   }
 
   private setEntry(next: TranscriptEntry) {

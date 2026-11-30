@@ -49,12 +49,12 @@ test("APPROVAL-P01 预览与应答只作用于当前有效请求", async () => {
           attachments: undefined,
           pickImage: async () => undefined,
           showQuickPick: async () => undefined,
-          showInputBox: async () => undefined,
           showInformationMessage: () => {},
           pickDiagnostic: async () => undefined,
           readSelection: () => undefined,
           openSelection: async () => {},
           openPiTerminal: () => {},
+          writeClipboard: async () => {},
           openFile: async () => {},
           openWritePreview: async (id: string, preview: unknown) => {
             opened.push({ id, preview });
