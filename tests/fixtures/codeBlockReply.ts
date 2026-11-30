@@ -1,0 +1,43 @@
+// 片段夹具覆盖缩进、Unicode、长行和需要按字面显示的 HTML 字符。
+export const snippetPrompt = "E2E 代码片段";
+export const pythonSnippet = [
+  "from dataclasses import dataclass",
+  "",
+  "@dataclass",
+  "class Config:",
+  "    width: int = 128",
+  "    name: str = '示例 <tag> & 文本'",
+  "",
+  "# 读取当前配置",
+  "def describe(config: Config) -> str:",
+  "    return f'{config.name}: {config.width}'",
+  "",
+  "def samples(limit: int):",
+  "    for index in range(limit):",
+  "        yield Config(width=index)",
+  "",
+  "def main():",
+  "    for value in samples(5):",
+  "        print(describe(value))",
+  "",
+  "if __name__ == '__main__':",
+  "    main()",
+  "",
+  `caption = '${"abcdef ".repeat(40)}end'`,
+].join("\n");
+export const literalSnippet = '<button title="A &amp; B">普通文本</button>';
+export const snippetReply = [
+  "配置对象的 `width` 字段以整数保存。",
+  "",
+  "```py",
+  pythonSnippet,
+  "```",
+  "",
+  "> 输出格式",
+  ">",
+  "> ~~~fixture-format",
+  `> ${literalSnippet}`,
+  "> ~~~",
+  "",
+  '这里是正文。<button>多余的按钮</button><img src="https://example.invalid/example.png">',
+].join("\n");

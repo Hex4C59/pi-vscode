@@ -1,6 +1,7 @@
 // 本地模型：用预设的 SSE 响应驱动真实 Pi，记录可独立检查的请求与取消。
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { snippetPrompt, snippetReply } from "./codeBlockReply";
 import { toolModel, toolName, toolPrompt, toolReplyText } from "./pi-extension-rpc/modelTool";
 
 export const originalText = "hello from workspace";
@@ -68,6 +69,14 @@ export async function startFakeModel() {
         });
       }
       send({}, toolTurn ? "stop" : "tool_calls");
+      res.end("data: [DONE]\n\n");
+      return;
+    }
+    if (last.role === "user" && text === snippetPrompt) {
+      const cut = snippetReply.indexOf("    return");
+      send({ content: snippetReply.slice(0, cut) });
+      send({ content: snippetReply.slice(cut) });
+      send({}, "stop");
       res.end("data: [DONE]\n\n");
       return;
     }

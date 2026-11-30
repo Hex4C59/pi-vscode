@@ -1,0 +1,184 @@
+/* 回复代码块沿用工作台的编辑器表面、字号和焦点边框。 */
+.code-block {
+  --code-bg: var(--vscode-editor-background);
+  --code-ink: var(--vscode-editor-foreground);
+  --code-edge: var(--vscode-contrastBorder, var(--vscode-chat-requestBorder, var(--line)));
+  --code-keyword: #569cd6;
+  --code-string: #ce9178;
+  --code-comment: #6a9955;
+  --code-number: #b5cea8;
+  --code-function: #dcdcaa;
+  --code-type: #4ec9b0;
+  --code-meta: #c586c0;
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  margin-block: 8px 12px;
+  overflow: hidden;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: var(--vscode-cornerRadius-medium, 6px);
+  background: var(--code-bg);
+  color: var(--vscode-editor-foreground);
+}
+body:is(.vscode-light, .vscode-high-contrast-light) .code-block {
+  --code-keyword: #0000ff;
+  --code-string: #a31515;
+  --code-comment: #008000;
+  --code-number: #098658;
+  --code-function: #795e26;
+  --code-type: #267f99;
+  --code-meta: #af00db;
+}
+body[data-vscode-theme-name="One Dark Pro"] .code-block {
+  --code-keyword: #c678dd;
+  --code-string: #98c379;
+  --code-comment: #7f848e;
+  --code-number: #d19a66;
+  --code-function: #61afef;
+  --code-type: #e5c07b;
+  --code-meta: #56b6c2;
+}
+.code-block:first-child {
+  margin-top: 0;
+}
+.code-block:last-child {
+  margin-bottom: 0;
+}
+.code-header {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 3px;
+  inset-inline-end: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 8px);
+  min-height: 24px;
+  padding: 0 2px 0 6px;
+  border: 1px solid var(--code-edge);
+  border-radius: 4px;
+  background: var(--code-bg);
+  color: var(--muted);
+  font-size: 11px;
+}
+.code-feedback:empty {
+  display: none;
+}
+.code-language {
+  margin-inline-end: auto;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.code-copy,
+.reply-copy {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-icon-foreground, var(--ink));
+}
+@media (hover: hover) {
+  .code-block:not(:hover, :focus-within) .code-header:not(:has(.code-feedback:not(:empty))) {
+    opacity: 0;
+  }
+}
+.copy-glyph {
+  position: relative;
+  width: 10px;
+  height: 12px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+.copy-glyph::before {
+  content: "";
+  position: absolute;
+  inset: 2px -4px -4px 2px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  border-radius: 0 0 2px;
+}
+.code-block pre {
+  margin: 0;
+  padding: 8px 9px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border-radius: 0;
+  background: transparent;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: var(--vscode-editor-font-size, 13px);
+  font-weight: var(--vscode-editor-font-weight, normal);
+  line-height: 1.5;
+}
+.code-block pre span {
+  color: var(--code-ink);
+}
+.code-block pre ::selection {
+  background-color: var(
+    --vscode-editor-inactiveSelectionBackground,
+    var(--vscode-editor-selectionBackground)
+  );
+  color: var(--code-ink);
+}
+.code-block pre:focus-visible {
+  outline-offset: -1px;
+}
+.code-block pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.code-expand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 0;
+  border-top: 1px solid var(--code-edge);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.code-expand:focus-visible {
+  outline-offset: -2px;
+}
+.code-expand .icon {
+  width: 12px;
+  height: 12px;
+}
+.code-expand[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
+.code-block :is(.hljs-keyword, .hljs-selector-tag, .hljs-tag, .hljs-name) {
+  --code-ink: var(--code-keyword);
+}
+.code-block :is(.hljs-string, .hljs-attr, .hljs-regexp, .hljs-addition) {
+  --code-ink: var(--code-string);
+}
+.code-block :is(.hljs-comment, .hljs-quote) {
+  --code-ink: var(--code-comment);
+}
+.code-block :is(.hljs-number, .hljs-literal, .hljs-symbol) {
+  --code-ink: var(--code-number);
+}
+.code-block :is(.hljs-title, .hljs-section) {
+  --code-ink: var(--code-function);
+}
+.code-block :is(.hljs-type, .hljs-built_in, .hljs-title.class_) {
+  --code-ink: var(--code-type);
+}
+.code-block :is(.hljs-meta, .hljs-deletion) {
+  --code-ink: var(--code-meta);
+}
