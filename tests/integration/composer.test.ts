@@ -16,6 +16,14 @@ test("COMPOSER-P01 Enter 提交，Shift+Enter 和输入法组词不提交", () =
   expect(shouldSubmit({ ...base, key: "a" })).toBe(false);
 });
 
+test("V2 侧栏从顶栏更多菜单进入设置、改名和运行详情", () => {
+  const html = renderDraft([]);
+  const menu = html.match(/id="session-menu"[\s\S]*?<\/nav>/)?.[0] ?? "";
+  for (const id of ["rename-session", "settings-open", "runtime-open"])
+    expect(menu).toContain(`id="${id}"`);
+  expect(html).toContain("你想在这个项目里做什么？");
+});
+
 function renderDraft(references: SidebarReference[]) {
   return renderToStaticMarkup(
     createElement(ChatApp, {
@@ -28,7 +36,7 @@ function renderDraft(references: SidebarReference[]) {
   );
 }
 
-test("COMPOSER-VIEW 添加菜单、权限和发送操作归于同一个输入区", () => {
+test("COMPOSER-VIEW 附件和模型位于输入框内，权限位于下方工具栏", () => {
   const html = renderDraft([]);
   const form = html.match(/<form[^>]*id="composer"[\s\S]*?<\/form>/)?.[0] ?? "";
   for (const id of [
@@ -38,15 +46,18 @@ test("COMPOSER-VIEW 添加菜单、权限和发送操作归于同一个输入区
     "attach-diagnostic",
     "attach-image",
     "command",
-    "permission-mode",
     "model-effort-trigger",
     "model-popover",
-    "model-current",
+    "model-provider",
     "model-list",
-    "thinking-slider",
+    "thinking-level",
     "send",
   ])
     expect(form).toContain(`id="${id}"`);
+  expect(form).not.toContain('id="permission-mode"');
+  expect(html.slice(html.indexOf("</form>"))).toMatch(
+    /<footer[^>]*id="chat-secondary-toolbar"[^>]*>[\s\S]*?id="permission-mode"[\s\S]*?<\/footer>/,
+  );
   expect(form).toMatch(/id="context-options"[^>]*popover="auto"/);
 });
 

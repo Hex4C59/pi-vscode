@@ -28,13 +28,11 @@ export function shouldSubmit(event: {
 
 type ComposerProps = {
   contextActions?: ReactNode;
-  permission?: ReactNode;
   modelPicker?: ReactNode;
   draft: string;
   canSend: boolean;
   canStop: boolean;
   canEnqueue: boolean;
-  queueMode: "steer" | "follow_up";
   queue?: { steering: string[]; followUp: string[] };
   isPastingImage: boolean;
   references: SidebarReference[];
@@ -52,8 +50,7 @@ type ComposerProps = {
   onChooseCommand(requestId: string, name: string): void;
   onOpenReference(id: string): void;
   onRemoveReference(id: string): void;
-  onQueueMode(mode: "steer" | "follow_up"): void;
-  onSubmit(): void;
+  onSubmit(mode?: "steer" | "follow_up"): void;
   onStop(): void;
 };
 
@@ -69,13 +66,11 @@ type Candidate = { id: string; label: string; command?: SidebarCommand };
 /** 草稿和引用由页面状态持有，焦点与高亮留在输入区。 */
 export function Composer({
   contextActions,
-  permission,
   modelPicker,
   draft,
   canSend,
   canStop,
   canEnqueue,
-  queueMode,
   queue,
   isPastingImage,
   references,
@@ -93,7 +88,6 @@ export function Composer({
   onChooseCommand,
   onOpenReference,
   onRemoveReference,
-  onQueueMode,
   onSubmit,
   onStop,
 }: ComposerProps) {
@@ -119,6 +113,13 @@ export function Composer({
   const activeId = items[active] && optionId(active);
   const sendEnabled = canSend && Boolean(draft.trim());
 
+  const queueMenu = useRef<HTMLDivElement>(null);
+  function sendQueued(mode: "follow_up" | "steer") {
+    if (!canEnqueue || !sendEnabled) return;
+    queueMenu.current?.hidePopover();
+    textarea.current?.focus();
+    onSubmit(mode);
+  }
   const updateQuery = (input: HTMLTextAreaElement, edited = false) => {
     if (composing.current) return;
     const next = queriesAt(input, canSend && (edited || !commandPrefilled));
@@ -327,12 +328,13 @@ export function Composer({
         <textarea
           ref={textarea}
           id="prompt"
-          rows={3}
+          rows={1}
           aria-label="提问内容"
           aria-autocomplete="list"
           aria-controls={search ? listId : undefined}
           aria-activedescendant={activeId}
-          placeholder="描述任务，@ 引用文件，/ 选择命令"
+          placeholder="与 Pi 对话"
+          title="描述任务，@ 引用文件，/ 选择命令"
           value={draft}
           onPaste={(event) => {
             const images = Array.from(event.clipboardData.files).filter(({ type }) =>
@@ -404,50 +406,85 @@ export function Composer({
         </div>
       ) : null}
       <div className="actions">
-        {contextActions}
-        {modelPicker}
-        {permission}
-        {canEnqueue ? (
-          <div id="queue-mode" className="queue-mode" role="group" aria-label="运行中提交方式">
+        <div className="composer-tools" role="group" aria-label="上下文与设置">
+          {contextActions}
+          {modelPicker}
+        </div>
+        <div className="composer-execute" role="group" aria-label="消息操作">
+          <button
+            id="stop"
+            className="submit-action"
+            title="停止"
+            aria-label="停止"
+            type="button"
+            hidden={!canStop}
+            onClick={onStop}
+          >
+            <span className="icon i-stop" aria-hidden="true" />
+          </button>
+          {canEnqueue ? (
+            sendEnabled && (
+              <>
+                <button
+                  type="button"
+                  id="queue-mode"
+                  className="quiet"
+                  popoverTarget="queue-actions"
+                  aria-haspopup="menu"
+                  aria-label="选择消息投递方式"
+                  title="选择消息投递方式"
+                >
+                  <span aria-hidden="true">≡</span>
+                  <span className="icon i-chevron" aria-hidden="true" />
+                </button>
+                <div
+                  id="queue-actions"
+                  ref={queueMenu}
+                  role="menu"
+                  aria-label="消息投递"
+                  popover="auto"
+                  onToggle={(e) => {
+                    if (e.newState === "open") queueMenu.current?.querySelector("button")?.focus();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+                    e.preventDefault();
+                    const rows = e.currentTarget.querySelectorAll("button");
+                    rows[document.activeElement === rows[0] ? 1 : 0].focus();
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    id="queue-follow-up"
+                    onClick={() => sendQueued("follow_up")}
+                  >
+                    <span aria-hidden="true">＋</span>追加到队列
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    id="queue-steer"
+                    onClick={() => sendQueued("steer")}
+                  >
+                    <span aria-hidden="true">↳</span>插话
+                  </button>
+                </div>
+              </>
+            )
+          ) : (
             <button
-              id="mode-steer"
-              type="button"
-              aria-pressed={queueMode === "steer"}
-              onClick={() => onQueueMode("steer")}
+              id="send"
+              className="submit-action"
+              aria-label="发送"
+              type="submit"
+              title={draft.trim() ? "发送（Enter） · Shift+Enter 换行" : "输入消息后可以发送"}
+              disabled={!sendEnabled}
             >
-              插话
+              <span className="icon i-send" aria-hidden="true" />
             </button>
-            <button
-              id="mode-follow-up"
-              type="button"
-              aria-pressed={queueMode === "follow_up"}
-              onClick={() => onQueueMode("follow_up")}
-            >
-              追加
-            </button>
-          </div>
-        ) : null}
-        <button
-          id="stop"
-          className="submit-action"
-          title="停止"
-          aria-label="停止"
-          type="button"
-          hidden={!canStop}
-          onClick={onStop}
-        >
-          <span className="icon i-stop" aria-hidden="true" />
-        </button>
-        <button
-          id="send"
-          className="submit-action"
-          aria-label={canEnqueue ? (queueMode === "steer" ? "插话" : "追加") : "发送"}
-          type="submit"
-          title="Enter 发送 · Shift+Enter 换行"
-          disabled={!sendEnabled}
-        >
-          <span className="icon i-send" aria-hidden="true" />
-        </button>
+          )}
+        </div>
       </div>
     </form>
   );

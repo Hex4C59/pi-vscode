@@ -404,8 +404,10 @@ export function sidebarReducer(
         settingsError: undefined,
       };
     }
+    case "copy_code_result":
+    case "plugins_applied":
     case "plugins_result":
-      // 插件管理不属于会话状态，由 ChatApp 的设置页局部状态接收。
+      // 设置页和代码按钮各自接收本页面的回执。
       return state;
     case "edit":
       return { ...editDraft(state, message.text), commandPrefilled: false };

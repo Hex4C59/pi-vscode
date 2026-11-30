@@ -15,10 +15,12 @@ import { ContextMenu } from "./contextMenu";
 import { DialogView } from "./dialogView";
 import type { FileReferenceQuery } from "./fileReferenceQuery";
 import { ModelPicker } from "./modelPicker";
+import { PluginPanel } from "./pluginPanel";
 import { PermissionPicker } from "./permissionPicker";
 import { SessionPicker } from "./sessionPicker";
 import { SettingsView } from "./settingsView";
 import { createSidebarState, sidebarReducer } from "./sidebarState";
+import { ClipboardWriter } from "./transcript/copyButton";
 import { RunActivity } from "./transcript/runActivity";
 import { TranscriptView } from "./transcript/transcriptView";
 import { createSidebarChannel, type SidebarWebviewApi } from "./useSidebar";
@@ -34,21 +36,48 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
     const saved = webview.getState();
     return createSidebarState(saved?.draft, saved?.referenceScope, saved?.references);
   });
-  const [showSettings, setShowSettings] = useState(false);
+  const [page, setPage] = useState<"chat" | "settings" | "runtime">("chat");
   const [pluginState, setPluginState] = useState<{
+    commands?: string[];
     plugins?: SidebarPluginsSnapshot;
     requestId?: string;
     operation?: string;
     error?: string;
   }>({});
-  const [queueMode, setQueueMode] = useState<"steer" | "follow_up">("steer");
   const nextId = useRef(0);
+  const copyRequests = useRef(new Map<string, (ok: boolean) => void>());
+  const copyCode = useCallback(
+    (text: string) => {
+      const requestId = crypto.randomUUID();
+      return new Promise<boolean>((resolve) => {
+        copyRequests.current.set(requestId, resolve);
+        api.postMessage({ type: "copy_code", requestId, text });
+      });
+    },
+    [api],
+  );
   const { draft, referenceScope, references, fileSearch, commandSearch, pendingPastedImage } =
     state;
 
   useEffect(
     () =>
       createSidebarChannel(api, (message: HostToWebview) => {
+        if (message.type === "copy_code_result") {
+          copyRequests.current.get(message.requestId)?.(message.ok);
+          copyRequests.current.delete(message.requestId);
+          return;
+        }
+        if (message.type === "plugins_applied") {
+          setPluginState((current) =>
+            current.requestId !== message.requestId
+              ? current
+              : {
+                  plugins: current.plugins,
+                  ...(message.ok ? { commands: message.commands } : { error: message.error }),
+                },
+          );
+          return;
+        }
         if (message.type !== "plugins_result") {
           dispatch(message);
           return;
@@ -95,14 +124,15 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
     [api],
   );
   const send = (message: WebviewToHost) => api.postMessage(message);
+  const pickSession = () => send({ type: "pick_session" });
   const requestId = () => `request-${++nextId.current}`;
 
-  const submit = () => {
+  const submit = (delivery: "steer" | "follow_up" = "follow_up") => {
     if (state.pendingDiagnostic || state.settingsRequest) return;
     const id = requestId();
     dispatch({ type: "submit", requestId: id });
     // 运行中按当前模式插话或追加，其余情况仍是普通提问。
-    const mode = state.status.actions.canEnqueue ? queueMode : undefined;
+    const mode = state.status.actions.canEnqueue ? delivery : undefined;
     send({
       type: "prompt",
       requestId: id,
@@ -205,53 +235,70 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
     send({ type: "update_plugins", requestId: startPluginOperation("更新插件") });
   };
 
+  const newSession = () => {
+    document.getElementById("prompt")?.focus();
+    send({ type: "new_session", reuseEmpty: true });
+  };
   const dialog = state.status.dialog;
+  const pendingCreation = state.status.pendingNewSessionId;
 
   const contextActions = (
-    <ContextMenu>
-      <span className="menu-caption">添加到对话</span>
+    <>
+      <ContextMenu>
+        <span className="menu-caption">添加到对话</span>
+        <button
+          id="attach"
+          className="quiet"
+          type="button"
+          disabled={!state.status.workspace}
+          onClick={() => send({ type: "attach_selection" })}
+        >
+          编辑器选区
+        </button>
+        <button
+          id="attach-diagnostic"
+          className="quiet"
+          type="button"
+          disabled={!referenceScope || Boolean(state.pendingDiagnostic)}
+          onClick={() => {
+            if (!referenceScope || state.pendingDiagnostic) return;
+            const ticket = { requestId: crypto.randomUUID(), scopeId: referenceScope };
+            dispatch({ type: "diagnostic_start", ...ticket });
+            send({ type: "attach_diagnostic", ...ticket });
+          }}
+        >
+          当前行诊断
+        </button>
+        <button
+          id="attach-image"
+          className="quiet"
+          type="button"
+          disabled={!state.status.workspace || Boolean(pendingPastedImage)}
+          onClick={() => send({ type: "attach_image" })}
+        >
+          本地图片
+        </button>
+        <button
+          id="command"
+          className="quiet"
+          type="button"
+          disabled={!state.status.actions.canPrompt}
+          onClick={() => send({ type: "pick_command" })}
+        >
+          扩展命令
+        </button>
+      </ContextMenu>
       <button
-        id="attach"
-        className="quiet"
+        className="quiet agent-commands"
         type="button"
-        disabled={!state.status.workspace}
-        onClick={() => send({ type: "attach_selection" })}
-      >
-        编辑器选区
-      </button>
-      <button
-        id="attach-diagnostic"
-        className="quiet"
-        type="button"
-        disabled={!referenceScope || Boolean(state.pendingDiagnostic)}
-        onClick={() => {
-          if (!referenceScope || state.pendingDiagnostic) return;
-          const ticket = { requestId: crypto.randomUUID(), scopeId: referenceScope };
-          dispatch({ type: "diagnostic_start", ...ticket });
-          send({ type: "attach_diagnostic", ...ticket });
-        }}
-      >
-        当前行诊断
-      </button>
-      <button
-        id="attach-image"
-        className="quiet"
-        type="button"
-        disabled={!state.status.workspace || Boolean(pendingPastedImage)}
-        onClick={() => send({ type: "attach_image" })}
-      >
-        本地图片
-      </button>
-      <button
-        id="command"
-        className="quiet"
-        type="button"
+        title="选择 Pi Agent 扩展命令"
+        aria-label="选择 Pi Agent 扩展命令"
         disabled={!state.status.actions.canPrompt}
         onClick={() => send({ type: "pick_command" })}
       >
-        扩展命令
+        Agent
       </button>
-    </ContextMenu>
+    </>
   );
   return (
     <>
@@ -259,26 +306,45 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
         (state.status.phase === "starting" && !dialog && !state.status.startupDiagnostic)) && (
         <span id="pi-connecting" hidden />
       )}
-      {!showSettings && (
+      {page === "chat" && (
         <SessionPicker
+          key={state.status.session?.id}
           status={state.status}
-          onPick={() => send({ type: "pick_session" })}
-          onRename={() => send({ type: "rename_session" })}
-          onNew={() => send({ type: "new_session" })}
+          onPick={pickSession}
+          onRename={(name) => {
+            if (state.status.session)
+              send({ type: "rename_session", sessionId: state.status.session.id, name });
+          }}
+          onNew={newSession}
         >
+          <button
+            id="new-session-separate"
+            type="button"
+            disabled={!state.status.actions.canManageSessions}
+            onClick={() => send({ type: "new_session" })}
+          >
+            新建独立会话
+          </button>
           <button
             id="settings-open"
             type="button"
-            className="quiet icon-button"
-            aria-label="设置"
-            title="设置"
             onClick={() => {
               closeCandidates();
-              setShowSettings(true);
+              setPage("settings");
               readPlugins();
             }}
           >
-            <span className="icon i-settings" aria-hidden="true" />
+            插件与设置
+          </button>
+          <button id="runtime-open" type="button" onClick={() => setPage("runtime")}>
+            运行详情
+          </button>
+          <button
+            type="button"
+            disabled={!state.status.workspace}
+            onClick={() => send({ type: "open_pi_terminal" })}
+          >
+            打开独立 Pi 终端
           </button>
         </SessionPicker>
       )}
@@ -316,25 +382,72 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           </pre>
         </section>
       ) : null}
-      {showSettings ? (
+      {page !== "chat" && dialog && (
+        <button className="return-review" onClick={() => setPage("chat")}>
+          返回处理待答请求
+        </button>
+      )}
+      {page === "runtime" ? (
+        <section className="runtime-page">
+          <header className="settings-heading">
+            <button className="quiet" onClick={() => setPage("chat")} aria-label="返回对话">
+              ‹
+            </button>
+            <h1>运行详情</h1>
+          </header>
+          <dl>
+            <dt>工作区</dt>
+            <dd>{state.status.workspace || "尚未打开"}</dd>
+            <dt>会话</dt>
+            <dd>{state.status.session?.name || state.status.session?.id || "尚未连接"}</dd>
+            <dt>模型</dt>
+            <dd>{state.status.model?.id || "等待 Pi 返回"}</dd>
+            {state.status.pluginDisplay?.statuses.map(({ key, text }) => (
+              <div key={key}>
+                <dt>{key}</dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : page === "settings" ? (
         <SettingsView
           plugins={pluginState.plugins}
           error={pluginState.error}
           loading={pluginState.requestId !== undefined}
           operation={pluginState.operation}
-          onClose={() => setShowSettings(false)}
+          onClose={() => setPage("chat")}
           onRefresh={readPlugins}
           onInstall={installPlugin}
           onRemove={removePlugin}
+          canApply={state.status.actions.canChangeSettings}
+          pending={state.status.pluginsPending}
+          commands={pluginState.commands}
+          onApply={() =>
+            send({ type: "apply_plugins", requestId: startPluginOperation("应用插件变更") })
+          }
+          onTerminal={state.status.workspace ? () => send({ type: "open_pi_terminal" }) : undefined}
           onUpdate={updatePlugins}
         />
       ) : (
         <>
-          <TranscriptView
-            key={state.entries[0]?.id ?? "empty"}
-            entries={state.entries}
-            onOpenFile={openFile}
-          />
+          <ClipboardWriter.Provider value={copyCode}>
+            <TranscriptView
+              key={state.entries[0]?.id ?? "empty"}
+              entries={state.entries}
+              onOpenFile={openFile}
+              onNewSession={state.status.actions.canManageSessions ? newSession : undefined}
+              onPickSession={state.status.actions.canManageSessions ? pickSession : undefined}
+              onExample={
+                state.status.actions.canPrompt && !draft
+                  ? () => {
+                      dispatch({ type: "edit", text: "请检查当前文件，并说明最值得改进的一处。" });
+                      document.getElementById("prompt")?.focus();
+                    }
+                  : undefined
+              }
+            />
+          </ClipboardWriter.Provider>
           {state.status.phase === "running" && !dialog && <RunActivity entries={state.entries} />}
           <DialogView
             dialog={dialog}
@@ -348,6 +461,20 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
               正在添加诊断…
             </div>
           ) : null}
+          {pendingCreation !== undefined && (
+            <div id="session-creating">
+              <span role="status">正在新建会话，可以先写草稿。</span>
+              <button
+                type="button"
+                id="return-to-session"
+                title="重新连接新建前的会话，保留输入框中的草稿"
+                onClick={() => send({ type: "return_to_session", creationId: pendingCreation })}
+              >
+                返回原会话
+              </button>
+            </div>
+          )}
+          <PluginPanel display={state.status.pluginDisplay} placement="aboveEditor" />
           <Composer
             contextActions={contextActions}
             modelPicker={
@@ -362,12 +489,6 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
                 onLevel={changeLevel}
               />
             }
-            permission={
-              <PermissionPicker
-                status={state.status}
-                onChange={(mode) => send({ type: "set_permission_mode", mode })}
-              />
-            }
             draft={draft}
             canSend={
               (state.status.actions.canPrompt || state.status.actions.canEnqueue) &&
@@ -378,7 +499,6 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             }
             canStop={state.status.actions.canStop}
             canEnqueue={state.status.actions.canEnqueue}
-            queueMode={queueMode}
             queue={state.status.queue}
             isPastingImage={Boolean(pendingPastedImage)}
             references={references}
@@ -398,10 +518,25 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
             }
             onOpenReference={(id) => send({ type: "open_reference", id })}
             onRemoveReference={(id) => dispatch({ type: "remove_reference", id })}
-            onQueueMode={setQueueMode}
             onSubmit={submit}
             onStop={() => send({ type: "stop" })}
           />
+          <PluginPanel display={state.status.pluginDisplay} placement="belowEditor" />
+          <footer id="chat-secondary-toolbar" aria-label="会话权限">
+            <button
+              type="button"
+              className="quiet interaction-mode"
+              title="查看 Pi 运行详情"
+              onClick={() => setPage("runtime")}
+            >
+              <span className="icon i-chat" aria-hidden="true" />
+              交互式
+            </button>
+            <PermissionPicker
+              status={state.status}
+              onChange={(mode) => send({ type: "set_permission_mode", mode })}
+            />
+          </footer>
         </>
       )}
       {state.status.message ? <div id="status">{state.status.message}</div> : null}

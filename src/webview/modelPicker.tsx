@@ -1,5 +1,5 @@
-// 模型弹窗：从模型标题展开候选，拖动三色滑块选择当前会话的推理强度。
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+// 同一弹层中依次浏览提供方和模型，Pi 回执决定当前选中项。
+import { useRef, useState, type KeyboardEvent } from "react";
 import type { SidebarModel, SidebarSettingsCandidates, SidebarStatus } from "../contracts/sidebar";
 
 type Props = {
@@ -20,7 +20,6 @@ const labels: Record<string, string> = {
   xhigh: "最高",
   max: "最大",
 };
-const levelLabel = (level?: string) => (level ? (labels[level] ?? level) : "—");
 const modelLabel = (id: string) =>
   id
     .split(/([\s-])/)
@@ -28,115 +27,72 @@ const modelLabel = (id: string) =>
       word.toLowerCase() === "gpt" ? "GPT" : word.replace(/^[a-z]/, (c) => c.toUpperCase()),
     )
     .join("");
+type Page = "providers" | "models" | "levels";
 
-/** 拖动期间只预览，原生 change 在松手时把档位提交给 Pi。 */
-function EffortSlider({
-  levels,
-  current,
-  disabled,
-  onLevel,
-}: {
-  levels: string[];
-  current?: string;
-  disabled: boolean;
-  onLevel(level: string): void;
-}) {
-  const slider = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<number>();
-  const [dragging, setDragging] = useState(false);
-  const max = Math.max(0, levels.length - 1);
-  const value = Math.min(max, preview ?? Math.max(0, levels.indexOf(current ?? "")));
-  const commit = (index: number) => {
-    setPreview(undefined);
-    const level = levels[index];
-    if (!disabled && level && level !== current) onLevel(level);
-  };
-  useEffect(() => {
-    const el = slider.current!;
-    const change = () => commit(Math.round(el.valueAsNumber));
-    el.addEventListener("change", change);
-    return () => el.removeEventListener("change", change);
-  });
-  const keyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    const index = Math.round(value);
-    const positions: Record<string, number> = {
-      ArrowLeft: index - 1,
-      ArrowDown: index - 1,
-      PageDown: index - 1,
-      ArrowRight: index + 1,
-      ArrowUp: index + 1,
-      PageUp: index + 1,
-      Home: 0,
-      End: max,
-    };
-    const next = positions[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    commit(Math.min(max, Math.max(0, next)));
-  };
-  const label = levelLabel(levels[Math.round(value)] ?? current);
-  return (
-    <>
-      <strong className="thinking-current">{label}</strong>
-      <div
-        className="thinking-control"
-        style={{ "--effort-position": max ? value / max : 0 } as CSSProperties}
-        data-maximum={max > 0 && value >= max - 0.001}
-        data-dragging={dragging}
-        data-disabled={disabled || !max}
-      >
-        <div className="thinking-control__track" aria-hidden="true">
-          <div className="thinking-control__fill" />
-          {levels.map((level, i) => (
-            <i
-              key={level}
-              className="thinking-control__stop"
-              style={{ "--stop-position": max ? i / max : 0 } as CSSProperties}
-            />
-          ))}
-        </div>
-        <div className="thinking-control__thumb" aria-hidden="true" />
-        <input
-          ref={slider}
-          id="thinking-slider"
-          type="range"
-          min={0}
-          max={max}
-          step="any"
-          value={value}
-          disabled={disabled || !max}
-          aria-label="推理档位"
-          aria-valuetext={label}
-          onInput={(event) => setPreview(event.currentTarget.valueAsNumber)}
-          onPointerDown={() => setDragging(true)}
-          onPointerUp={() => setDragging(false)}
-          onPointerCancel={() => {
-            setDragging(false);
-            setPreview(undefined);
-          }}
-          onLostPointerCapture={() => setDragging(false)}
-          onKeyDown={keyDown}
-        />
-      </div>
-    </>
-  );
-}
-
-/** 以提供方和 ID 提交选择，按钮显示 Pi 回执确认的模型与档位。 */
 export function ModelPicker({ status, candidates, busy, error, onRead, onModel, onLevel }: Props) {
-  const panel = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [listOpen, setListOpen] = useState(false);
-  const model = status.model;
+  const panel = useRef<HTMLDivElement>(null),
+    trigger = useRef<HTMLButtonElement>(null),
+    search = useRef<HTMLInputElement>(null);
+  const [page, setPage] = useState<Page>("providers");
+  const [provider, setProvider] = useState("");
+  const [query, setQuery] = useState("");
   const catalog = candidates?.sessionId === status.session?.id ? candidates : undefined;
+  const model = status.model;
+  const title = model ? modelLabel(model.id) : "选择模型";
+  const enabled = status.actions.canChangeSettings && !busy;
   const models = catalog?.models ?? [];
+  const counts = new Map<string, number>();
+  for (const item of models) counts.set(item.provider, (counts.get(item.provider) ?? 0) + 1);
   const levels =
     catalog?.model?.id === model?.id && catalog?.model?.provider === model?.provider
       ? (catalog?.thinkingLevels ?? [])
       : [];
-  const enabled = status.actions.canChangeSettings && !busy;
-  const title = model ? modelLabel(model.id) : "选择模型";
-  const effort = levelLabel(status.thinkingLevel);
+  const effort = labels[status.thinkingLevel ?? ""] ?? status.thinkingLevel ?? "—";
+  const filter = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase());
+  const providers = Array.from(counts.keys()).filter(filter);
+  const matches = models.filter((item) => item.provider === provider && filter(item.id));
+  const hasResults =
+    page === "providers" ? providers.length : page === "models" ? matches.length : levels.length;
+  function navigate(next: Page) {
+    setPage(next);
+    setQuery("");
+    requestAnimationFrame(() => {
+      if (next === "levels")
+        panel.current
+          ?.querySelector<HTMLButtonElement>(
+            '.picker-results:not([hidden]) button[aria-pressed="true"], .picker-results:not([hidden]) button',
+          )
+          ?.focus();
+      else search.current?.focus();
+    });
+  }
+  function close() {
+    panel.current?.hidePopover();
+    trigger.current?.focus();
+  }
+  function navigateKeys(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    const rows = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>(
+        ".picker-results:not([hidden]) button:enabled",
+      ),
+    );
+    if (e.key === "Enter" && e.target === search.current) {
+      e.preventDefault();
+      rows[0]?.click();
+      return;
+    }
+    if (!rows.length || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    const index = rows.indexOf(document.activeElement as HTMLButtonElement);
+    rows[
+      index < 0
+        ? e.key === "ArrowDown"
+          ? 0
+          : rows.length - 1
+        : (index + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length
+    ]?.focus();
+  }
   return (
     <>
       <button
@@ -146,80 +102,148 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
         ref={trigger}
         popoverTarget="model-popover"
         aria-haspopup="dialog"
-        aria-label={`模型与推理档位，${title} · ${effort}`}
         title={`${model?.provider ?? ""}/${model?.id ?? ""} · ${effort}`}
         disabled={!status.actions.canChangeSettings && !busy}
       >
+        <span className="icon model-glyph" aria-hidden="true" />
         <span className="model-name">{title}</span>
-        <span className="effort-label"> · {effort}</span>
+        <span className="effort-label">{effort}</span>
       </button>
       <div
         id="model-popover"
         ref={panel}
         popover="auto"
         role="dialog"
-        aria-label="模型与推理档位"
-        onToggle={(event) => {
-          if (event.newState === "open") {
-            setListOpen(false);
+        aria-label="选择模型与推理档位"
+        onKeyDown={navigateKeys}
+        onToggle={(e) => {
+          if (e.newState === "open") {
+            navigate("providers");
             if (enabled) onRead();
           }
         }}
       >
-        <button
-          type="button"
-          id="model-current"
-          aria-expanded={listOpen}
-          aria-controls="model-list"
-          title={model ? `${model.provider}/${model.id}` : title}
-          disabled={!enabled || !models.length}
-          onClick={() => setListOpen(!listOpen)}
+        <header className="picker-title">
+          {page !== "providers" && (
+            <button
+              type="button"
+              id="picker-back"
+              aria-label="返回 Provider 列表"
+              onClick={() => navigate("providers")}
+            >
+              ‹
+            </button>
+          )}
+          <strong>
+            {page === "providers" ? "选择 Provider" : page === "models" ? provider : "推理档位"}
+          </strong>
+        </header>
+        {page !== "levels" && (
+          <label className="picker-filter">
+            <span aria-hidden="true" />
+            <input
+              ref={search}
+              id="picker-search"
+              aria-label={page === "models" ? "搜索模型" : "搜索 Provider"}
+              placeholder={page === "models" ? "搜索模型…" : "搜索 Provider…"}
+              value={query}
+              onChange={(e) => setQuery(e.currentTarget.value)}
+            />
+          </label>
+        )}
+        <div
+          className="picker-results"
+          id="model-provider"
+          hidden={page !== "providers"}
+          role="group"
+          aria-label="Provider"
         >
-          <span>{title}</span>
-        </button>
-        <div id="model-list" hidden={!listOpen} role="group" aria-label="模型候选">
-          {models.map((item) => {
-            const selected = item.id === model?.id && item.provider === model.provider;
-            const duplicate = models.some(
-              (other) => other.id === item.id && other.provider !== item.provider,
-            );
+          {providers.map((name) => (
+            <button
+              key={name}
+              type="button"
+              data-provider={name}
+              disabled={!enabled}
+              onClick={() => {
+                setProvider(name);
+                navigate("models");
+              }}
+            >
+              <span>{name}</span>
+              <small>{counts.get(name)} 个模型</small>
+              <i aria-hidden="true">›</i>
+            </button>
+          ))}
+        </div>
+        <div
+          className="picker-results"
+          id="model-list"
+          hidden={page !== "models"}
+          role="group"
+          aria-label={`${provider} 模型`}
+        >
+          {matches.map((item) => {
+            const current = model?.provider === item.provider && model.id === item.id;
             return (
               <button
+                key={item.id}
                 type="button"
-                className="model-option quiet"
-                key={JSON.stringify([item.provider, item.id])}
-                data-model-id={item.id}
+                className="model-option"
                 data-provider={item.provider}
-                aria-pressed={selected}
-                title={`${item.provider}/${item.id}`}
+                data-model-id={item.id}
                 disabled={!enabled}
+                aria-pressed={current}
                 onClick={() => {
-                  setListOpen(false);
-                  panel.current?.hidePopover();
-                  trigger.current?.focus();
-                  if (!selected) onModel(item);
+                  close();
+                  if (!current) onModel(item);
                 }}
               >
                 <span>{modelLabel(item.id)}</span>
-                {duplicate && <small>{item.provider}</small>}
-                {selected && (
-                  <span className="model-check" aria-hidden="true">
-                    ✓
-                  </span>
-                )}
+                {current && <small>✓ 当前</small>}
               </button>
             );
           })}
         </div>
-        <EffortSlider
-          key={JSON.stringify([model?.provider, model?.id, status.thinkingLevel])}
-          levels={levels}
-          current={status.thinkingLevel}
-          disabled={!enabled}
-          onLevel={onLevel}
-        />
-        {!busy && !models.length && !error && (
-          <p className="picker-feedback">当前会话没有可选模型</p>
+        <div
+          className="picker-results"
+          hidden={page !== "levels"}
+          role="group"
+          aria-label="推理档位"
+        >
+          {levels.map((level) => (
+            <button
+              type="button"
+              key={level}
+              data-level={level}
+              aria-pressed={level === status.thinkingLevel}
+              disabled={!enabled}
+              onClick={() => {
+                if (level !== status.thinkingLevel) onLevel(level);
+                navigate("providers");
+              }}
+            >
+              <span>{labels[level] ?? level}</span>
+              {level === status.thinkingLevel && <small>✓ 当前</small>}
+            </button>
+          ))}
+        </div>
+        {!hasResults && !error && (
+          <p className="picker-feedback" role="status">
+            {busy ? "正在读取…" : query ? "没有匹配项" : "暂无可选项"}
+          </p>
+        )}
+        {page === "providers" && (
+          <button
+            className="picker-footer"
+            type="button"
+            id="thinking-level"
+            disabled={!enabled || !levels.length}
+            onClick={() => navigate("levels")}
+          >
+            <span>推理档位</span>
+            <strong>{effort}</strong>
+            <i aria-hidden="true">›</i>
+          </button>
         )}
         {error && (
           <p role="alert" className="error">

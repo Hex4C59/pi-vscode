@@ -2,6 +2,10 @@
 import { useState } from "react";
 import { stepTitle, type ToolStep } from "./executionSteps";
 
+function durationLabel(ms: number) {
+  return ms < 1000 ? `${Math.round(ms)} 毫秒` : `${Math.round(ms / 100) / 10} 秒`;
+}
+
 const states = { running: "运行中", done: "完成", error: "失败", stopped: "已停止" };
 function Step({ step, onExpand }: { step: ToolStep; onExpand(): void }) {
   const { verb, target } = stepTitle(step);
@@ -66,8 +70,14 @@ export function ExecutionGroup({ steps }: { steps: ToolStep[] }) {
       >
         <span className="execution-title">
           <span className="disclosure" aria-hidden="true" />
-          {current ? "正在执行" : "执行记录"}
-          <span className="step-count">{steps.length} 步</span>
+          <span className="step-count">
+            {current ? "正在执行" : failed || stopped ? "执行记录" : "已完成"} {steps.length} 步
+          </span>
+          {!current && steps.every((step) => step.durationMs !== undefined) && (
+            <span className="execution-duration" title="这些工具实际执行时长之和">
+              · 累计 {durationLabel(steps.reduce((total, step) => total + step.durationMs!, 0))}
+            </span>
+          )}
         </span>
         {failed > 0 && <span className="group-error">{failed} 步失败</span>}
         {stopped > 0 && <span className="step-count">{stopped} 步停止</span>}

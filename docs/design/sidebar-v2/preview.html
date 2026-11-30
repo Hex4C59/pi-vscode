@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Pi · 侧栏设计预览</title>
+    <link rel="stylesheet" href="preview.css" />
+  </head>
+  <body>
+    <header class="review">
+      <div class="brand">
+        <i aria-hidden="true">π</i><strong>Pi 侧栏</strong><span>设计预览</span>
+      </div>
+      <div class="controls">
+        <label
+          >场景
+          <select id="scene">
+            <option value="empty">空会话</option>
+            <option value="run">执行中</option>
+            <option value="approve" selected>等待审阅</option>
+            <option value="done">完成</option>
+            <option value="failed">执行失败</option>
+            <option value="stopped">已停止</option>
+            <option value="offline">连接失败</option>
+            <option value="settings">插件设置</option>
+          </select></label
+        ><label
+          >栏宽
+          <select id="width">
+            <option>280</option>
+            <option>320</option>
+            <option selected>400</option>
+          </select></label
+        ><label
+          >主题
+          <select id="theme">
+            <option value="light" selected>纸白</option>
+            <option value="dark">炭黑</option>
+            <option value="contrast">高对比</option>
+          </select></label
+        >
+      </div>
+    </header>
+    <div class="workbench">
+      <main class="editor" aria-label="示例编辑器">
+        <header>
+          <b class="file-icon" aria-hidden="true">TS</b> pi-vscode <span>/</span> src
+          <span>/</span> title.ts
+        </header>
+        <div class="tab" id="tab">TS &nbsp; title.ts</div>
+        <div id="code"></div>
+        <small>示例工作区 · 本地交互预览</small>
+      </main>
+      <section class="side" aria-label="Pi 侧栏">
+        <header class="session">
+          <div id="rename" role="group" aria-label="重命名会话" hidden>
+            <input id="rename-title" aria-label="会话名称" autocomplete="off" />
+            <button id="rename-save" title="保存名称（Enter）" aria-label="保存名称">✓</button>
+            <button id="rename-cancel" title="取消改名（Esc）" aria-label="取消改名">×</button>
+          </div>
+          <button id="history" title="会话历史">空标题保存失败 ⌄</button
+          ><button id="new" aria-label="新建会话" title="新建会话">＋</button
+          ><button id="more" aria-label="更多操作" title="更多操作">···</button>
+        </header>
+        <div id="menu" hidden></div>
+        <div id="feed" tabindex="0" aria-label="会话记录"></div>
+        <section id="decision" hidden></section>
+        <section id="composer">
+          <div id="refs"></div>
+          <textarea
+            id="draft"
+            aria-label="任务草稿"
+            placeholder="描述任务，@ 引用文件，/ 选择命令"
+          ></textarea>
+          <div class="tools">
+            <button id="attach" title="添加上下文" aria-label="添加上下文">＋</button
+            ><button id="model">Sonnet · 高</button><button id="permission">改动前确认</button>
+            <div class="right" id="actions"></div>
+          </div>
+        </section>
+        <section id="page" hidden></section>
+      </section>
+    </div>
+    <script src="preview.js"></script>
+  </body>
+</html>

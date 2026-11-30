@@ -263,6 +263,7 @@ export function workbench(cdp: Cdp, page: string) {
 
   /** 打开插件设置并等清单加载完成。 */
   async function openSettings() {
+    await locateClick("#session-more");
     await locateClick("#settings-open");
     await until("设置页显示 Pi 插件", () =>
       view(`!!d.querySelector('#plugin-source') &&
@@ -276,19 +277,29 @@ export function workbench(cdp: Cdp, page: string) {
     await until("模型弹窗打开", () =>
       view(`d.querySelector('#model-popover')?.matches(':popover-open')`),
     );
-    await until("模型标题可以展开", () => view(`!!d.querySelector('#model-current:enabled')`));
-    await locateClick("#model-current");
-    await until("模型候选展开", () => view(`d.querySelector('#model-list')?.checkVisibility()`));
+    await until("Provider 可以选择", () =>
+      view(`!!d.querySelector('#model-provider button:enabled')`),
+    );
+  }
+
+  async function selectProvider(provider: string) {
+    if (await view(`d.querySelector('#model-list')?.checkVisibility()`))
+      await locateClick("#picker-back");
+    await locateClick(`#model-provider button[data-provider=${JSON.stringify(provider)}]`);
+    await until("Provider 模型已显示", () =>
+      view(
+        `d.querySelector('#model-list')?.checkVisibility() && d.querySelector('#model-list button')?.dataset.provider === ${JSON.stringify(provider)}`,
+      ),
+    );
   }
 
   /** 从输入区模型候选选择模型并等 Pi 确认值更新。 */
   async function selectModel(model = "e2e/fixture") {
     const [provider, ...rest] = model.split("/");
     const id = rest.join("/");
-    const open = await view<boolean>(
-      `d.querySelector('#model-popover')?.matches(':popover-open') && d.querySelector('#model-list')?.checkVisibility()`,
-    );
+    const open = await view<boolean>(`d.querySelector('#model-popover')?.matches(':popover-open')`);
     if (!open) await openModelPicker();
+    await selectProvider(provider);
     const choice = `#model-list button[data-provider=${JSON.stringify(provider)}][data-model-id=${JSON.stringify(id)}]`;
     await locateClick(choice);
     await until(`输入区显示 ${model}`, () =>
@@ -447,6 +458,11 @@ export function workbench(cdp: Cdp, page: string) {
     }>("Runtime.evaluate", { expression: write, awaitPromise: true, userGesture: true }, page);
     if (exceptionDetails)
       throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return pasteCurrentClipboard();
+  }
+
+  /** 用真实粘贴键核对刚复制的内容。 */
+  async function pasteCurrentClipboard() {
     if (!(await view("d.activeElement?.id === 'prompt'"))) await locateClick("#prompt");
     await view(`(() => {
       const frame = d.defaultView;
@@ -549,9 +565,11 @@ export function workbench(cdp: Cdp, page: string) {
     },
     /** 拖动辅助侧栏与编辑区之间的分隔线，以 Webview 的实际视口宽度为准。 */
     async resizeSidebar(width: number) {
-      const current = await view<number>("d.defaultView.innerWidth");
-      if (current === width) return;
-      const { x, y, onRight } = await main<{ x: number; y: number; onRight: boolean }>(`(() => {
+      // 桌面缩放和首次布局可能使一次拖动落在相邻像素，按实际视口再校准。
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const current = await view<number>("d.defaultView.innerWidth");
+        if (current === width) return;
+        const { x, y, onRight } = await main<{ x: number; y: number; onRight: boolean }>(`(() => {
         const bar = document.querySelector('${secondary}').getBoundingClientRect();
         const onRight = bar.left > document.querySelector('.part.editor').getBoundingClientRect().left;
         const edge = onRight ? bar.left : bar.right;
@@ -561,31 +579,58 @@ export function workbench(cdp: Cdp, page: string) {
         if (!sash) throw new Error('辅助侧栏分隔线不可见');
         return { x: sash.x + sash.width / 2, y: sash.y + sash.height / 2, onRight };
       })()`);
-      const end = x + (onRight ? current - width : width - current);
-      const drag = (type: string, x: number, buttons: number) =>
-        cdp.command(
-          "Input.dispatchMouseEvent",
-          { type, x, y, button: "left", buttons, clickCount: 1 },
+        const end = x + (onRight ? current - width : width - current);
+        const drag = (type: string, x: number, buttons: number) =>
+          cdp.command(
+            "Input.dispatchMouseEvent",
+            { type, x, y, button: "left", buttons, clickCount: 1 },
+            page,
+          );
+        await drag("mousePressed", x, 1);
+        await drag("mouseMoved", end, 1);
+        await drag("mouseReleased", end, 0);
+        await cdp.command(
+          "Runtime.evaluate",
+          {
+            expression:
+              "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))",
+            awaitPromise: true,
+          },
           page,
         );
-      await drag("mousePressed", x, 1);
-      await drag("mouseMoved", end, 1);
-      await drag("mouseReleased", end, 0);
-      await until(
-        `侧栏实际视口宽度达到 ${width}px`,
-        async () => (await view<number>("d.defaultView.innerWidth")) === width,
-      );
+      }
+      const actual = await view<number>("d.defaultView.innerWidth");
+      if (actual !== width) throw new Error(`侧栏目标 ${width}px，实际 ${actual}px`);
     },
+    /** 读取工作台真实侧栏底色，供 Webview 主题验收独立比对。 */
+    sidebarColor: () =>
+      main<string>(`getComputedStyle(document.querySelector('${secondary}')).backgroundColor`),
     /** 从工作台读取辅助侧栏边界，供桌面截图裁切。 */
     sidebarBounds: () =>
       main<{ x: number; y: number; width: number; height: number }>(
         `document.querySelector('${secondary}').getBoundingClientRect().toJSON()`,
       ),
     /** 用工作台内置的主题选择器切换真实颜色主题。 */
-    async setColorTheme(theme: "Dark Modern" | "Light Modern") {
+    async setColorTheme(
+      theme: "Dark Modern" | "Light Modern" | "One Dark Pro" | "Dark High Contrast",
+    ) {
       await quickPick("Preferences: Color Theme", "Color Theme");
+      // 主题列表只渲染当前可见行，先过滤才能选择位于列表末尾的高对比主题。
+      if (theme === "Dark High Contrast") {
+        await until("颜色主题列表已打开", () =>
+          main(
+            `document.querySelector('${quickInput} input')?.placeholder.includes('Color Theme')`,
+          ),
+        );
+        await typeInInputBox(theme);
+      }
       await chooseQuickPick(theme);
-      const kind = theme === "Dark Modern" ? "vscode-dark" : "vscode-light";
+      const kind =
+        theme === "Dark High Contrast"
+          ? "vscode-high-contrast"
+          : theme === "Light Modern"
+            ? "vscode-light"
+            : "vscode-dark";
       await until(`Webview 已切换到 ${theme}`, () => view(`d.body.classList.contains('${kind}')`));
     },
     view,
@@ -611,6 +656,7 @@ export function workbench(cdp: Cdp, page: string) {
     waitForModel,
     openSettings,
     openModelPicker,
+    selectProvider,
     selectModel,
     backToChat,
     quickPickOpen,
@@ -622,6 +668,7 @@ export function workbench(cdp: Cdp, page: string) {
     watchPromptResults,
     lastPromptResult,
     pasteClipboard,
+    pasteCurrentClipboard,
     session,
     openSessionPicker,
     typeInInputBox,

@@ -131,7 +131,7 @@ test("STARTUP-02 长会话先显示最近记录，再按需读取更早记录", 
     await ui.click("#conversation > button");
     await until("较早一页和最后一条回复同时存在", () =>
       ui.view(
-        `d.querySelectorAll('#entries article').length === 120 && d.querySelector('.entry.user').textContent === '问题 420' && Array.from(d.querySelectorAll('.assistant strong')).at(-1).textContent === '答复 479'`,
+        `d.querySelectorAll('#entries article').length === 120 && d.querySelector('.entry.user div').textContent === '问题 420' && Array.from(d.querySelectorAll('.assistant strong')).at(-1).textContent === '答复 479'`,
       ),
     );
   } finally {

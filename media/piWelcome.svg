@@ -1,6 +1,1 @@
-<!-- 起始页使用 Pi 标识的三块原始轮廓。 -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 560" fill="none">
-  <path fill="#F09082" d="M420 280H280V140H0V0H420V280Z"/>
-  <path fill="#4D9ABF" d="M560 560H420V280H560V560Z"/>
-  <path fill="#F1BE58" d="M140 560H0V140H140V280H280V420H140V560Z"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4" shape-rendering="crispEdges"><rect x="0" y="0" width="3" height="1" fill="rgb(228 138 122)"/><rect x="2" y="1" width="1" height="1" fill="rgb(228 138 122)"/><rect x="0" y="1" width="1" height="3" fill="rgb(79 142 179)"/><rect x="1" y="2" width="1" height="1" fill="rgb(79 142 179)"/><rect x="3" y="2" width="1" height="2" fill="rgb(234 182 93)"/></svg>

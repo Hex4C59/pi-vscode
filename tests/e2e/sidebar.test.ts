@@ -1,7 +1,7 @@
 // E2E：用真实输入验证文件修改、会话恢复、启动失败、扩展命令与模型工具。
 import { execFile } from "node:child_process";
 import { copyFile, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { promisify } from "node:util";
 import { expect } from "vitest";
 import { editedText, finalText, originalText, slowText } from "../fixtures/fake-model-server";
@@ -554,12 +554,17 @@ scenario(
   async ({ ui, desktop, directory, artifacts, step }) => {
     await step("从输入区核对并切到扩展注册的模型", async () => {
       await ui.openModelPicker();
+      const active = await ui.view("d.querySelector('#model-effort-trigger').title");
+      expect(await ui.view("d.querySelector('#model-list').hidden")).toBe(true);
+      await ui.selectProvider(toolProvider);
+      expect(await ui.view("d.querySelector('#model-effort-trigger').title")).toBe(active);
       const items = await ui.view<Array<{ provider: string; id: string }>>(
         `[...d.querySelectorAll('#model-list .model-option')]
           .map(option => ({ provider: option.dataset.provider, id: option.dataset.modelId }))`,
       );
       await writeFile(join(directory, "model.json"), JSON.stringify(items, null, 2));
       artifacts.push("model.json");
+      expect(items.every((item) => item.provider === toolProvider)).toBe(true);
       expect(items).toContainEqual({ provider: toolProvider, id: toolModel });
       await ui.selectModel(`${toolProvider}/${toolModel}`);
       expect(
@@ -684,7 +689,7 @@ for (const { id, failure, otherFailure, keepAlive } of [
       const rpc = await step("确认随包 Pi 已加载启动扩展并保存 CLI 版本", async () => {
         const record = await waitForRecord("rpc");
         artifacts.push(startupRecordFile);
-        expect(record.cwd).toBe(await realpath(desktop.workspace));
+        expect(relative(await realpath(desktop.workspace), record.cwd)).toBe("");
         await checkVersion(record);
         return record;
       });
@@ -733,9 +738,9 @@ for (const { id, failure, otherFailure, keepAlive } of [
       await step("点击在 Pi 终端中打开并核对旧进程和启动目录", async () => {
         await ui.click("button", "在 Pi 终端中打开");
         const tui = await waitForRecord("tui");
+        expect(relative(rpc.cwd, tui.cwd)).toBe("");
+        expect(relative(rpc.cliPath, tui.cliPath)).toBe("");
         expect(tui).toMatchObject({
-          cwd: rpc.cwd,
-          cliPath: rpc.cliPath,
           rpcPid: rpc.pid,
           rpcExited: true,
         });

@@ -17,12 +17,12 @@ scenario(
       box.right <= d.defaultView.innerWidth + 1 && box.bottom <= d.defaultView.innerHeight + 1;
   })()`);
     const expectComposer = async () => {
-      for (const selector of ["#composer", "#prompt", "#send"])
+      for (const selector of ["#composer", "#prompt", "#send", "#permission-mode"])
         expect(await inside(selector), selector).toBe(true);
       expect(await ui.view(`d.querySelector('#workspace') === null`)).toBe(true);
       expect(
         await ui.view<number>(
-          `d.defaultView.innerHeight - d.querySelector('#composer').getBoundingClientRect().bottom`,
+          `d.defaultView.innerHeight - d.querySelector('#chat-secondary-toolbar').getBoundingClientRect().bottom`,
         ),
       ).toBeLessThanOrEqual(8);
       expect(
@@ -52,6 +52,9 @@ scenario(
         await ui.setColorTheme(theme);
         if (slug === "light") await ui.click("#new-session");
         await until("空会话可见", () => inside("#empty"));
+        expect(await ui.view("d.defaultView.getComputedStyle(d.body).backgroundColor")).toBe(
+          await ui.sidebarColor(),
+        );
       });
       for (const width of [280, 320, 400]) {
         await step(`${theme} 实际 ${width}px 侧栏展示空态和底部输入区`, async () => {
@@ -92,15 +95,48 @@ scenario(
         );
         await ui.waitForModel();
         expect(await inside("#empty")).toBe(false);
+        expect(
+          await ui.view(
+            `(() => { const row=d.querySelector('.entry.user').getBoundingClientRect(), list=d.querySelector('#entries').getBoundingClientRect(); return Math.abs(row.right-list.right)<1 && row.width<=list.width*0.9+1; })()`,
+          ),
+        ).toBe(true);
         await expectComposer();
         await capture(`${slug}-320-sent`);
       });
     }
+    if (process.env.PI_E2E_ONE_DARK_PRO_EXTENSION) {
+      await step("使用本机 One Dark Pro 核对同款主题和短消息", async () => {
+        await ui.setColorTheme("One Dark Pro");
+        await ui.resizeSidebar(540);
+        await ui.click("#new-session");
+        await until("主题切换后新会话就绪", () => inside("#empty"));
+        await ui.replaceDraft("你好");
+        await ui.enter();
+        await until("本轮回复已完成", () =>
+          ui.view(
+            `d.querySelector('.assistant strong')?.textContent === ${JSON.stringify(finalText)}`,
+          ),
+        );
+        expect(await ui.view("d.defaultView.getComputedStyle(d.body).backgroundColor")).toBe(
+          await ui.sidebarColor(),
+        );
+        await expectComposer();
+        await capture("one-dark-pro");
+      });
+    }
     await step("280px 长会话滚回首条记录时输入区仍固定在底部", async () => {
       await ui.resizeSidebar(280);
+      const singleLineHeight = await ui.view<number>(
+        "d.querySelector('#prompt').getBoundingClientRect().height",
+      );
       await ui.replaceDraft(
         Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 项工作记录`).join("\n"),
       );
+      expect(
+        await ui.view<number>("d.querySelector('#prompt').getBoundingClientRect().height"),
+      ).toBeGreaterThan(singleLineHeight);
+      await expectComposer();
+      await capture("multiline-composer");
       await ui.click("#send");
       await until("长会话收到回复", () =>
         ui.view("d.querySelectorAll('.assistant strong').length === 2"),
@@ -119,4 +155,5 @@ scenario(
       await expectComposer();
     });
   },
+  { desktop: () => ({ fixtureExtension: process.env.PI_E2E_ONE_DARK_PRO_EXTENSION }) },
 );

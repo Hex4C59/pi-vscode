@@ -75,7 +75,7 @@ export class Cdp {
   async read<T>(session: string, expression: string): Promise<T> {
     const reply = await this.command<{ result: { value: T }; exceptionDetails?: { text: string } }>(
       "Runtime.evaluate",
-      { expression, returnByValue: true },
+      { expression, returnByValue: true, awaitPromise: true },
       session,
     );
     if (reply.exceptionDetails) throw new Error(reply.exceptionDetails.text);

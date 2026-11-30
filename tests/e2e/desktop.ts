@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { connectCdp, until, type Cdp } from "./cdp";
 import { originalText, startFakeModel } from "../fixtures/fake-model-server";
@@ -189,7 +189,16 @@ export async function createDesktop(options: DesktopOptions = {}) {
       ]);
       await options.prepare?.({ workspace, agentDir: agent, modelUrl: model.url });
       if (vsix) {
-        installer = launch(cli, [...common, "--install-extension", vsix, "--force"], env);
+        const installArgs = [...common, "--install-extension", vsix, "--force"];
+        // Windows 的 codium.cmd 不能直接 spawn，调用同一安装附带的 CLI 脚本。
+        installer =
+          process.platform === "win32" && cli.endsWith(".cmd")
+            ? launch(
+                executable,
+                [join(dirname(executable), "resources/app/out/cli.js"), ...installArgs],
+                { ...env, ELECTRON_RUN_AS_NODE: "1" },
+              )
+            : launch(cli, installArgs, env);
         const code = await Promise.race([
           installer.finished,
           delay(25_000, "timeout", { ref: false }),

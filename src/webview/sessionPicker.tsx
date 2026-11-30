@@ -1,60 +1,145 @@
-// 会话栏：通过会话名称打开历史，右侧提供会话操作和设置。
-import type { ReactNode } from "react";
+// 会话顶栏：在标题位置改名，通过更多菜单打开工作区操作。
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SidebarStatus } from "../contracts/sidebar";
 
-export type SessionPickerProps = {
+export function SessionPicker({
+  status,
+  onPick,
+  onRename,
+  onNew,
+  children,
+}: {
   status: SidebarStatus;
   onPick(): void;
-  onRename(): void;
+  onRename(name: string): void;
   onNew(): void;
   children?: ReactNode;
-};
-
-/** 在标题提示中保留工作区和完整会话 ID。 */
-export function SessionPicker({ status, onPick, onRename, onNew, children }: SessionPickerProps) {
+}) {
+  const [name, setName] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
+  const history = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLElement>(null);
   const session = status.session;
-  const canManage = Boolean(session) && status.actions.canManageSessions;
-  const name = session?.name || "未命名会话";
+  const enabled = !!session && status.actions.canManageSessions;
+  const editing = name !== undefined && enabled;
+  const title = session?.name || (session ? "未命名会话" : "未连接");
+  useEffect(() => {
+    if (editing) {
+      field.current?.focus();
+      field.current?.select();
+    } else setName(undefined);
+  }, [editing]);
+  function end(restore = true) {
+    setName(undefined);
+    if (restore) requestAnimationFrame(() => history.current?.focus());
+  }
+  function save() {
+    if (name?.trim()) {
+      onRename(name.trim());
+      end();
+    }
+  }
   return (
     <header className="session-bar">
       <button
+        hidden={editing}
+        ref={history}
         id="session"
         className="quiet session"
         type="button"
-        disabled={!canManage}
-        title={session ? `${name}\n${status.workspace}\n${session.id}` : "尚未连接 Pi"}
-        aria-label={`会话历史 · ${name}`}
+        disabled={!enabled}
+        title={`${title}\n${status.workspace ?? ""}`}
+        aria-label={`会话历史 · ${title}`}
         data-session-id={session?.id ?? ""}
         data-session-name={session?.name ?? ""}
         onClick={onPick}
       >
-        <span className="icon i-clock" aria-hidden="true" />
-        <span id="session-name">{session ? name : "未连接"}</span>
-        <span className="icon i-chevron" aria-hidden="true" />
+        <span className="icon i-back" aria-hidden="true" />
+        <span className="session-brand" aria-hidden="true">
+          Pi ·
+        </span>
+        <span id="session-name">{title}</span>
       </button>
-      <div className="session-actions">
-        <button
-          id="rename-session"
-          className="quiet rename"
-          type="button"
-          disabled={!canManage}
-          onClick={onRename}
+      {editing && (
+        <div
+          className="inline-rename"
+          role="group"
+          aria-label="重命名会话"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) end(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              end();
+            } else if (e.key === "Enter" && e.target === field.current) {
+              e.preventDefault();
+              save();
+            }
+          }}
         >
-          改名
-        </button>
+          <input
+            id="rename-title"
+            aria-label="会话名称"
+            ref={field}
+            value={name}
+            onChange={(e) => setName(e.currentTarget.value)}
+          />
+          <button
+            id="rename-save"
+            type="button"
+            aria-label="保存名称"
+            disabled={!name.trim()}
+            onClick={save}
+          >
+            ✓
+          </button>
+          <button id="rename-cancel" type="button" aria-label="取消改名" onClick={() => end()}>
+            ×
+          </button>
+        </div>
+      )}
+      <div className="session-actions" hidden={editing}>
         <button
           id="new-session"
           className="quiet icon-button"
           type="button"
-          disabled={!canManage}
+          disabled={!enabled}
           onClick={onNew}
           aria-label="新建会话"
           title="新建会话"
         >
           <span className="icon i-plus" aria-hidden="true" />
         </button>
-        {children}
+        <button
+          id="session-more"
+          className="quiet icon-button"
+          type="button"
+          popoverTarget="session-menu"
+          aria-label="更多操作"
+          title="更多操作"
+        >
+          <span className="panel-glyph" aria-hidden="true" />
+        </button>
       </div>
+      <nav
+        ref={menu}
+        id="session-menu"
+        popover="auto"
+        aria-label="会话操作"
+        onClick={() => menu.current?.hidePopover()}
+      >
+        <button
+          id="rename-session"
+          type="button"
+          disabled={!enabled}
+          onClick={() => setName(session?.name ?? "")}
+        >
+          重命名会话
+        </button>
+        {children}
+      </nav>
     </header>
   );
 }
