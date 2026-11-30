@@ -20,8 +20,14 @@
 | 016 | composer-model-picker | in-progress | 从模型按钮打开紧凑浮窗，展开标题切换会话模型，拖动三色滑块预览档位并在松手时提交，保留草稿和附件。 |
 | 017 | image-preview | done | 图片附件在引用区显示为缩略图卡片，支持展开、收起和移除，页面重开后重新取预览。 |
 | 018 | plugin-settings | done | 在侧栏设置中管理 Pi 插件包，支持查看、安装、移除和更新，并移除重复的模型设置。 |
+| 019 | plugin-runtime | done | 应用插件变更并在侧栏显示状态和文本组件。 |
+| 020 | sidebar-v2 | done | 在实际插件中实现 V2 会话栏、记录、输入和设置。 |
+| 021 | response-code-blocks | done | 助手回复中的代码片段提供语法高亮、完整复制和长片段预览。 |
+| 022 | copilot-conversation | done | 按参考截图调整 Pi 的会话标题、记录与输入栏。 |
+| 023 | ready-empty-session | done | 顶栏「＋」复用已确认的空会话并聚焦草稿，「更多」可新建独立会话。 |
+| 024 | independent-session-start | done | 独立会话复用模型目录，沙盒预检与首条消息并行。 |
 
-**下一个可用编号：019**
+**下一个可用编号：025**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。
