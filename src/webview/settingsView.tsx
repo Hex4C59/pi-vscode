@@ -11,6 +11,11 @@ export type SettingsViewProps = {
   error?: string;
   loading: boolean;
   operation?: string;
+  canApply?: boolean;
+  pending?: boolean;
+  commands?: string[];
+  onApply?(): void;
+  onTerminal?(): void;
   onClose(): void;
   onRefresh(): void;
   onInstall(source: string, scope: SidebarPluginScope): void;
@@ -29,6 +34,11 @@ export function SettingsView({
   error,
   loading,
   operation,
+  canApply,
+  pending,
+  commands,
+  onApply,
+  onTerminal,
   onClose,
   onRefresh,
   onInstall,
@@ -59,7 +69,7 @@ export function SettingsView({
         >
           <span className="icon i-back" aria-hidden="true" />
         </button>
-        <h1>设置</h1>
+        <h1>插件与设置</h1>
       </header>
 
       <div className="settings-body">
@@ -134,9 +144,48 @@ export function SettingsView({
           {loading ? (
             <span id="plugins-loading">{operation ? `正在${operation}…` : "正在读取插件…"}</span>
           ) : (
-            <span>插件变更将在下次启动 Pi 时生效</span>
+            <span>
+              {pending
+                ? "已配置，等待应用"
+                : commands
+                  ? `Pi 已重启，发现 ${commands.length} 个扩展命令`
+                  : "可重新加载当前 Pi 的插件配置"}
+            </span>
           )}
         </div>
+        <div className="settings-actions">
+          <button
+            id="plugins-apply"
+            type="button"
+            disabled={loading || !canApply}
+            onClick={onApply}
+            title="会话空闲时，重启 Pi 并接续当前会话"
+          >
+            应用插件变更
+          </button>
+          {onTerminal && (
+            <button
+              id="plugins-terminal"
+              className="quiet"
+              type="button"
+              onClick={onTerminal}
+              title="以独立终端会话使用终端专属插件"
+            >
+              打开 Pi 终端
+            </button>
+          )}
+        </div>
+        {!canApply && pending && <p>请等任务和审批结束后再应用。</p>}
+        {commands && commands.length > 0 && (
+          <details>
+            <summary>当前扩展命令</summary>
+            <ul>
+              {commands.map((name) => (
+                <li key={name}>/{name}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         {error ? (
           <p id="plugins-error" className="error" role="alert">
             {error}
