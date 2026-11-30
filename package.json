@@ -2,7 +2,7 @@
   "name": "pi-vscode",
   "displayName": "Pi",
   "description": "Use Pi as a coding agent in the Secondary Side Bar.",
-  "version": "0.0.3",
+  "version": "0.1.13",
   "icon": "media/pi-extension.png",
   "publisher": "hex4c59",
   "repository": {
