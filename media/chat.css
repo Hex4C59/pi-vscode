@@ -1451,6 +1451,98 @@ button.quiet.reference-label {
 .interaction {
   border-inline-start: 3px solid var(--vscode-focusBorder);
 }
+.approval-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  font-weight: 400;
+  background: var(--surface);
+  border: 1px solid var(--vscode-widget-border, var(--line));
+  border-radius: var(--vscode-cornerRadius-medium, 6px);
+}
+.approval-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.approval-header strong {
+  font-weight: 600;
+  margin-inline-end: auto;
+}
+.approval-warning {
+  color: var(--vscode-editorWarning-foreground);
+}
+.approval-cwd,
+.approval-reason,
+.approval-card details {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.92em;
+}
+.approval-cwd {
+  max-width: 38%;
+  text-align: end;
+}
+.approval-card p,
+.approval-command {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.approval-command {
+  padding: 6px 8px;
+  line-height: 1.5;
+  max-height: calc(6em + 14px);
+  overflow: auto;
+  font-family: var(--vscode-editor-font-family, monospace);
+  background: var(--vscode-textCodeBlock-background, var(--vscode-editor-background));
+  border: 1px solid var(--line);
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+}
+.approval-command code {
+  font: inherit;
+}
+.approval-card summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.approval-card details p {
+  margin-block-start: 4px;
+}
+.approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.approval-actions button {
+  padding: 3px 10px;
+  border-color: var(--vscode-button-border, var(--vscode-contrastBorder, transparent));
+  border-radius: var(--vscode-cornerRadius-small, 4px);
+}
+.approval-primary {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+.approval-primary:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground);
+}
+.approval-secondary {
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+.approval-secondary:hover:not(:disabled) {
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+.approval-cancel {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
 .write-approval {
   background: var(--surface);
   border: 1px solid var(--vscode-contrastBorder, var(--vscode-chat-requestBorder, var(--line)));

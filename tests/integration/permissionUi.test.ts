@@ -5,25 +5,49 @@ import { expect, test } from "vitest";
 import type { SidebarDialog } from "../../src/contracts/sidebar";
 import { ChatApp } from "../../src/webview/chatApp";
 import { DialogView } from "../../src/webview/dialogView";
+import { sandboxTitle } from "../fixtures/sandboxApproval";
 
 const noop = () => {};
 
-test("PERMISSION-VIEW 输入区显示三种权限和未生效状态", () => {
+function selectMarkup(title: string, options = ["Allow once", "Deny"]) {
+  return renderToStaticMarkup(
+    createElement(DialogView, {
+      dialog: { method: "select", id: "select-1", title, options },
+      onAnswer: noop,
+      onOpenWritePreview: noop,
+    }),
+  );
+}
+
+test("沙盒审批只加粗风险标题，命令和原因可见，模板说明默认收起", () => {
+  const html = selectMarkup(sandboxTitle("pwd\nScope: literal"));
+  expect(html).toContain('id="dialog-title">Bash outside sandbox</strong>');
+  expect(html).toContain(">/project<");
+  expect(html).toContain("<code>pwd\nScope: literal</code>");
+  expect(html).toContain(">Inspect the build output.</p>");
+  expect(html).toMatch(
+    /<details><summary>[^<]+<\/summary>[^]*Command timeout: 30s\.[^]*Later commands require new approval\.<\/p><\/details>/,
+  );
+});
+
+test("格式变化时完整显示审批原文，普通插件选择仍沿用通用对话框", () => {
+  const html = selectMarkup("Bash outside sandbox\nCommand: partial\nUnknown: more data");
+  expect(html).toContain("Command: partial\nUnknown: more data</p>");
+  expect(html).not.toContain("<details>");
+  expect(selectMarkup("Other picker", ["one", "two"])).toContain('id="dialog-fields"');
+});
+
+test("命令中的不可见补充平面字符按完整码点显示", () => {
+  expect(selectMarkup(sandboxTitle("pwd\u{e0001}"))).toContain("<code>pwd\\u{e0001}</code>");
+});
+
+test("PERMISSION-VIEW 未发现插件命令时隐藏权限入口", () => {
   const html = renderToStaticMarkup(
     createElement(ChatApp, {
       api: { getState: () => undefined, setState: noop, postMessage: noop },
     }),
   );
-  expect(html).toContain('id="permission-mode"');
-  expect(html).toContain("只读工具");
-  expect(html).toContain("改动前确认");
-  expect(html).toContain("自动执行");
-  expect(html).toContain('aria-haspopup="menu"');
-  expect(html.match(/role="menuitemradio"/g)).toHaveLength(3);
-  expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
-  expect(html).toContain('aria-label="工具权限，改动前确认"');
-  expect(html).toContain('id="permission-applied"');
-  expect(html).toContain("未生效");
+  expect(html).not.toContain('id="permission-mode"');
 });
 
 test("写入审批以目标路径打开 Diff，并提供单次批准", () => {
