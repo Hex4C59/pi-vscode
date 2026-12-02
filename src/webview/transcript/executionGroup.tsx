@@ -14,7 +14,7 @@ const states = {
   stopped: "已停止",
 } as const;
 function Step({ step, onExpand }: { step: ToolStep; onExpand(): void }) {
-  const { verb, target } = stepTitle(step);
+  const title = stepTitle(step);
   return (
     <details
       className="tool"
@@ -22,14 +22,9 @@ function Step({ step, onExpand }: { step: ToolStep; onExpand(): void }) {
         if (event.currentTarget.open) onExpand();
       }}
     >
-      <summary title={`${step.name}${target ? ` · ${target}` : ""}`}>
+      <summary title={title}>
         <span className="step-state" data-state={step.status} aria-hidden="true" />
-        <span className="step-action">{verb}</span>
-        {target && (
-          <span className="step-target" title={target}>
-            {target}
-          </span>
-        )}
+        <span className="step-action">{title}</span>
         <span
           className={step.status === "done" ? "sr-only" : "step-status"}
           data-status={step.status}
@@ -99,10 +94,10 @@ export function ExecutionGroup({ steps }: { steps: ToolStep[] }) {
             {stopped} {t("步停止")}
           </span>
         )}
-        {liveTitle && (
+        {liveTitle && !single && !expanded && (
           <span className="live-target">
             <span className="step-state" data-state="running" aria-hidden="true" />
-            {liveTitle.target || liveTitle.verb}
+            {liveTitle}
           </span>
         )}
       </summary>

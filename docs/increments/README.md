@@ -29,8 +29,9 @@
 | 025 | architecture-alignment | done | 目标架构瘦身对齐，插件端口进 `session/`，`npm run check` 增加依赖门禁。 |
 | 026 | interface-language | done | 中英文界面与用户语言设置。 |
 | 027 | pi-permissions | done | 侧栏使用实际加载的 Pi 权限插件。 |
+| 028 | assistant-turn | done | 合并多步回复页脚，验证工作区 Bash 的管道退出码。 |
 
-**下一个可用编号：028**
+**下一个可用编号：029**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

@@ -172,6 +172,8 @@ function uiRequest(request: RpcExtensionUIRequest): AgentUiRequest | undefined {
 
 function agentEvent(event: PiEvent): AgentEvent | undefined {
   switch (event.type) {
+    case "session_info_changed":
+      return { type: event.type, name: event.name };
     case "agent_start":
       return { type: event.type };
     case "agent_settled":

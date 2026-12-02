@@ -168,6 +168,7 @@ scenario(
       );
     });
     await step("工具尚未运行时，输入框上方也有可见的动态反馈", async () => {
+      expect(await ui.view("d.querySelector('.reply-footer') === null")).toBe(true);
       expect(await ui.view(`d.querySelector('#run-activity')?.checkVisibility() ?? false`)).toBe(
         true,
       );

@@ -429,7 +429,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
           onRefresh={readPlugins}
           onInstall={installPlugin}
           onRemove={removePlugin}
-          canApply={state.status.actions.canChangeSettings}
+          canApply={state.status.actions.canManageSessions}
           pending={state.status.pluginsPending}
           commands={pluginState.commands}
           onApply={() =>
@@ -445,6 +445,7 @@ export function ChatApp({ api }: { api: SidebarWebviewApi }) {
               <TranscriptView
                 key={state.entries[0]?.id ?? "empty"}
                 entries={state.entries}
+                settled={state.status.phase === "idle"}
                 onOpenFile={openFile}
                 onNewSession={state.status.actions.canManageSessions ? newSession : undefined}
               />

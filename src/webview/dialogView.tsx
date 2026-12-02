@@ -24,22 +24,14 @@ export function DialogView({ dialog, onAnswer, onOpenWritePreview }: DialogViewP
         data-approval-id={dialog.id}
       >
         <div className="approval-header">
-          <span className="icon mode-shield-alert approval-warning" aria-hidden="true" />
-          <strong id="dialog-title">{dialog.title}</strong>
+          <span className="icon mode-shield-alert" aria-hidden="true" />
+          {dialog.tool}
         </div>
-        <p className="approval-reason">{dialog.tool}</p>
+        <strong id="dialog-title">{dialog.title}</strong>
         <pre className="approval-command" tabIndex={0}>
           <code>{dialog.input}</code>
         </pre>
         <div className="approval-actions">
-          <button
-            id="tool-allow"
-            className="approval-primary"
-            type="button"
-            onClick={() => onAnswer(true)}
-          >
-            {t("允许")}
-          </button>
           <button
             id="tool-deny"
             className="approval-secondary"
@@ -47,6 +39,14 @@ export function DialogView({ dialog, onAnswer, onOpenWritePreview }: DialogViewP
             onClick={() => onAnswer(false)}
           >
             {t("拒绝")}
+          </button>
+          <button
+            id="tool-allow"
+            className="approval-primary"
+            type="button"
+            onClick={() => onAnswer(true)}
+          >
+            {t("允许")}
           </button>
         </div>
       </section>

@@ -28,6 +28,7 @@ export const pythonSnippet = [
 export const literalSnippet = '<button title="A &amp; B">普通文本</button>';
 export const snippetReply = [
   "配置对象的 `width` 字段以整数保存。",
+  "在 `src/webview/transcript/transcriptView.tsx` 查看回复布局，运行 `npm run compile` 后重新加载窗口。",
   "",
   "```py",
   pythonSnippet,

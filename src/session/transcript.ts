@@ -70,7 +70,8 @@ export class Transcript {
       const { message } = entry;
       if (message.role === "user") this.recordUser(message.text, message.timestamp);
       else if (message.role === "assistant") {
-        if (message.text) this.writeText("assistant", message.text, message.metadata);
+        if (message.text || message.metadata?.totalTokens)
+          this.writeText("assistant", message.text, message.metadata);
         for (const tool of message.tools) this.startTool(tool.id, tool.name, tool.input);
         if (message.error) this.runError = message.error;
       } else {
@@ -122,7 +123,7 @@ export class Transcript {
     const id = this.assistant?.id;
     this.assistant = undefined;
     this.assistantStart = undefined;
-    if (id === undefined && !text) return undefined;
+    if (id === undefined && !text && !metadata?.totalTokens) return undefined;
     return copy(this.writeText("assistant", text, metadata, id));
   }
 

@@ -91,9 +91,21 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
         if (image.scheme !== "file") throw new Error(t("请选择本地图片。"));
         return image.fsPath;
       },
-      showQuickPick: async (items, options) =>
-        (await vscode.window.showQuickPick(items as unknown as vscode.QuickPickItem[], options)) as
-          Record<string, unknown> | undefined,
+      showQuickPick: async (items, options, signal) => {
+        const token = new vscode.CancellationTokenSource();
+        const cancel = () => token.cancel();
+        signal?.addEventListener("abort", cancel, { once: true });
+        try {
+          return (await vscode.window.showQuickPick(
+            items as unknown as vscode.QuickPickItem[] | Promise<vscode.QuickPickItem[]>,
+            options,
+            token.token,
+          )) as Record<string, unknown> | undefined;
+        } finally {
+          signal?.removeEventListener("abort", cancel);
+          token.dispose();
+        }
+      },
       showInformationMessage: (message) => void vscode.window.showInformationMessage(message),
       pickDiagnostic: async () => {
         const group = vscode.window.tabGroups.activeTabGroup;

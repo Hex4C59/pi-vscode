@@ -18,6 +18,47 @@ export function transcriptBlocks(entries: SidebarEntry[]): TranscriptBlock[] {
   return blocks;
 }
 
+type Reply = Extract<SidebarEntry, { kind: "assistant" }>;
+
+/** 用户消息划分轮次；工具调用也可能消耗 token 而没有助手正文。 */
+export function turnFooters(entries: SidebarEntry[], settled: boolean) {
+  const footers = new Map<number, Reply>();
+  let messages: Reply[] = [];
+  let lastVisible: number | undefined;
+  const finish = () => {
+    const last = messages.at(-1);
+    if (last && lastVisible !== undefined) {
+      footers.set(lastVisible, {
+        ...last,
+        text: messages
+          .map((message) => message.text)
+          .filter(Boolean)
+          .join("\n\n"),
+        model: messages.reduce<string | undefined>(
+          (model, message) => message.model ?? model,
+          undefined,
+        ),
+        timestamp: messages.reduce<number | undefined>(
+          (stamp, message) => message.timestamp ?? stamp,
+          undefined,
+        ),
+        totalTokens: messages.reduce((sum, message) => sum + (message.totalTokens ?? 0), 0),
+      });
+    }
+    messages = [];
+    lastVisible = undefined;
+  };
+  for (const entry of entries) {
+    if (entry.kind === "user") finish();
+    else if (entry.kind === "assistant") {
+      messages.push(entry);
+      if (entry.text) lastVisible = entry.id;
+    } else if (entry.kind === "tool") lastVisible = entry.id;
+  }
+  if (settled) finish();
+  return footers;
+}
+
 const actions: Record<string, { verb: MessageKey; field: string }> = {
   bash: {
     verb: "运行命令",
@@ -56,7 +97,7 @@ const actions: Record<string, { verb: MessageKey; field: string }> = {
 /** 记录的输入可能被截断。无法提取目标时仍可在详情查看原始预览。 */
 export function stepTitle(step: ToolStep) {
   const action = Object.hasOwn(actions, step.name) ? actions[step.name] : undefined;
-  if (!action) return { verb: step.name, target: "" };
+  if (!action) return step.name;
   let target = "";
   try {
     const args: unknown = JSON.parse(step.input);
@@ -67,5 +108,5 @@ export function stepTitle(step: ToolStep) {
   } catch {
     /* 原始输入可以是纯文本或带截断提示的 JSON。 */
   }
-  return { verb: t(action.verb), target };
+  return target ? `${t(action.verb)} · ${target}` : t(action.verb);
 }

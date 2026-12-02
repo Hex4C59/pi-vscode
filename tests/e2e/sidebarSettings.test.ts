@@ -20,7 +20,24 @@ scenario(
   async ({ ui, desktop, directory, artifacts, step }) => {
     const id = (await ui.session()).id;
     const draft = "继续处理这个任务";
+    await ui.replaceDraft("E2E 慢速回复");
+    await ui.enter();
+    await until("Pi 正在生成回复", () =>
+      ui.view(
+        "!!d.querySelector('#stop') && d.querySelector('.assistant')?.textContent.includes('正在流式输出')",
+      ),
+    );
     await ui.replaceDraft(draft);
+    await step("运行中切换权限并继续同一任务", async () => {
+      expect(await ui.view("d.querySelector('#permission-mode')?.disabled")).toBe(false);
+      await ui.click("#permission-mode");
+      await ui.click('#permission-menu button[data-mode="review-next"]');
+      await until("Pi 确认权限，当前任务仍可停止", () =>
+        ui.view(
+          "d.querySelector('#permission-mode').textContent.includes('review-next') && !!d.querySelector('#stop:enabled')",
+        ),
+      );
+    });
     await step("窄侧栏选择提供方和模型", async () => {
       await ui.resizeSidebar(280);
       await ui.openModelPicker();
@@ -70,6 +87,12 @@ scenario(
       await ui.escape();
       expect(await ui.view("d.querySelector('#prompt').value")).toBe(draft);
       expect((await ui.session()).id).toBe(id);
+      await ui.click("#stop");
+      await until("当前任务可正常停止", () =>
+        ui.view(
+          "!d.querySelector('#stop')?.checkVisibility() && [...d.querySelectorAll('.notice')].some(el => el.textContent === '已停止。')",
+        ),
+      );
     });
   },
   {
@@ -84,6 +107,7 @@ scenario(
         const path = join(agentDir, "settings.json");
         const settings = JSON.parse(await readFile(path, "utf8"));
         await Promise.all([
+          copyFile("tests/fixtures/permissionsCommand.ts", join(extensions, "permissions.ts")),
           copyFile(
             "tests/fixtures/pi-extension-rpc/modelTool.ts",
             join(extensions, "modelTool.ts"),

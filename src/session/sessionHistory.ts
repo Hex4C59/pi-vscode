@@ -16,5 +16,5 @@ export interface SessionSummary {
 
 /** 按当前工作目录查询会话目录。 */
 export interface SessionHistory {
-  list(): Promise<SessionSummary[]>;
+  list(signal?: AbortSignal): Promise<SessionSummary[]>;
 }

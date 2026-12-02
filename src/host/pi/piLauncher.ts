@@ -79,6 +79,9 @@ export function createPiLauncher(extensionPath: string, cwd: string): PiLauncher
       mode === "rpc"
         ? {
             ...env,
+            SHELLOPTS: [
+              ...new Set([...(env.SHELLOPTS ?? "").split(":").filter(Boolean), "pipefail"]),
+            ].join(":"),
             PI_VSCODE_LANGUAGE: getLanguage(),
             PI_VSCODE_SESSION_PREFLIGHT: "1",
           }

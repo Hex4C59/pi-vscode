@@ -735,7 +735,7 @@ test("SESSION-P01 切换串行、取消保留快照，重连使用最后目标",
         try {
           await session.connect();
           const choosing = session.pickSession(async (sessions) =>
-            sessions.find((item) => item.id === targetSession.id),
+            (await sessions).find((item) => item.id === targetSession.id),
           );
           await flushIo();
           expect(fixture.switchCalls).toEqual([targetSession.path]);

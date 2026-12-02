@@ -549,7 +549,7 @@ test.each([
 type SessionFixture = { id: string; path: string; entries: string[] };
 
 /** 可控端口：切换请求可以挂起，用来观察串行和过期结果。 */
-function createSwitchFixture() {
+function createSwitchFixture(historyGate?: Promise<void>) {
   const a: SessionFixture = { id: "session-a", path: "/sessions/a.jsonl", entries: ["A 的记录"] };
   const b: SessionFixture = { id: "session-b", path: "/sessions/b.jsonl", entries: ["B 的记录"] };
   const empty: SessionFixture = { id: "session-empty", path: "/sessions/empty.jsonl", entries: [] };
@@ -631,17 +631,16 @@ function createSwitchFixture() {
   const session = new ChatSession({
     workspace: { name: "fixture", path: "/workspace" },
     history: {
-      list() {
+      async list() {
         listCalls.push(Date.now());
-        return Promise.resolve(
-          [a, b].map((item) => ({
-            path: item.path,
-            id: item.id,
-            firstMessage: item.entries[0] ?? "",
-            messageCount: item.entries.length,
-            modified: new Date(0).toISOString(),
-          })),
-        );
+        await historyGate;
+        return [a, b].map((item) => ({
+          path: item.path,
+          id: item.id,
+          firstMessage: item.entries[0] ?? "",
+          messageCount: item.entries.length,
+          modified: new Date(0).toISOString(),
+        }));
       },
     },
     initialTarget: { kind: "file", path: a.path },
@@ -785,6 +784,31 @@ test.each(["命名", "已保存", "后台消息", "隐藏记录", "插件待应�
   },
 );
 
+test("SESSION-PICK 历史仍在读取时就能打开并取消选择器", async () => {
+  let finish = () => {};
+  const fixture = createSwitchFixture(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  try {
+    await fixture.session.connect();
+    let opened = false;
+    const choosing = fixture.session.pickSession(async () => {
+      opened = true;
+      return undefined;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(opened).toBe(true);
+    await choosing;
+    expect(fixture.session.getSnapshot().status.phase).toBe("idle");
+    expect(fixture.switchCalls).toEqual([]);
+  } finally {
+    finish();
+    fixture.session.dispose();
+  }
+});
+
 test("SESSION-04 新建后恢复旧会话，切换串行且旧结果不写新快照", async () => {
   const fixture = createSwitchFixture();
   const { session, messages } = fixture;
@@ -802,7 +826,8 @@ test("SESSION-04 新建后恢复旧会话，切换串行且旧结果不写新快
     });
     expect(fixture.calls().newCalls).toBe(1);
 
-    const choosing = session.pickSession(async (sessions) => {
+    const choosing = session.pickSession(async (loading) => {
+      const sessions = await loading;
       expect(sessions.map((item) => item.id)).toEqual(["session-a", "session-b"]);
       return sessions[0];
     });

@@ -214,6 +214,7 @@ export function workbench(cdp: Cdp, page: string) {
     const location = await locate("#session");
     await mouse(location.x, location.y, paneSession());
     await until("会话选择器打开", quickPickOpen);
+    await until("会话列表已填入", async () => (await quickPickItems()).length > 0);
   }
 
   /** 等待输入框出现并改写内容，用于会话改名。 */

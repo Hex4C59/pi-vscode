@@ -176,8 +176,9 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
 /** 宿主需要的工作台能力；测试可以换成替身。 */
 export interface ChatHostWorkbench {
   showQuickPick(
-    items: Array<Record<string, unknown>>,
+    items: Array<Record<string, unknown>> | Promise<Array<Record<string, unknown>>>,
     options: { placeHolder: string; matchOnDescription?: boolean },
+    signal?: AbortSignal,
   ): Promise<Record<string, unknown> | undefined>;
   showInformationMessage(message: string): void;
 }
@@ -650,21 +651,25 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             });
             return;
           case "pick_session":
-            void session.pickSession(async (sessions) => {
-              if (!sessions.length) {
-                dependencies.showInformationMessage(t("还没有可恢复的 Pi 会话。"));
-                return undefined;
-              }
-              const items = sessions.map((item) => ({
-                label: item.name || item.firstMessage || t("未命名会话"),
-                description: item.name ? item.firstMessage : undefined,
-                detail: `${item.id} · ${new Date(item.modified).toLocaleString()}`,
-                session: item,
-              }));
-              const chosen = await dependencies.showQuickPick(items, {
-                placeHolder: t("选择 Pi 会话"),
-                matchOnDescription: true,
-              });
+            void session.pickSession(async (loading, signal) => {
+              const items = loading.then((sessions) =>
+                sessions.length
+                  ? sessions.map((item) => ({
+                      label: item.name || item.firstMessage || t("未命名会话"),
+                      description: item.name ? item.firstMessage : undefined,
+                      detail: `${item.id} · ${new Date(item.modified).toLocaleString()}`,
+                      session: item,
+                    }))
+                  : [{ label: t("还没有可恢复的 Pi 会话。") }],
+              );
+              const chosen = await dependencies.showQuickPick(
+                items,
+                {
+                  placeHolder: t("选择 Pi 会话"),
+                  matchOnDescription: true,
+                },
+                signal,
+              );
               return chosen?.session as SessionSummary | undefined;
             });
             return;

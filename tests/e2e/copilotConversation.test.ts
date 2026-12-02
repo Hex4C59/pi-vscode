@@ -160,6 +160,8 @@ scenario(
       expect(await ui.view("d.querySelector('.reply-footer')?.textContent")).toContain(
         "fixture-code",
       );
+      expect(await ui.view("d.querySelectorAll('.reply-footer').length")).toBe(1);
+      expect(await ui.view("d.querySelector('.reply-footer').textContent")).toContain("300 tokens");
       expect(await ui.view("d.querySelector('.execution-heading')?.innerText")).toMatch(
         /2\s*步[\s\S]*12\s*秒/,
       );

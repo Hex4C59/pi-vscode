@@ -17,27 +17,48 @@ scenario(
     ]) {
       await ui.replaceDraft("/fixture-sandbox-approval");
       await ui.click("#send");
-      await until("Pi 发出审批请求", () => ui.view("!!d.querySelector('.approval-card details')"));
+      await until("Pi 发出审批请求", () => ui.view("!!d.querySelector('.approval-toggle')"));
       expect(
         await ui.view(`(() => {
       const card = d.querySelector('.approval-card');
       const command = card.querySelector('pre');
-      return !card.querySelector('details').open && command.scrollHeight > command.clientHeight && card.scrollWidth <= card.clientWidth;
+      return card.querySelector('#approval-details').hidden && command.scrollHeight > command.clientHeight && card.scrollWidth <= card.clientWidth;
     })()`),
       ).toBe(true);
       if (button === "primary") {
+        const footerAligned = () =>
+          ui.view(`(() => {
+          const card = d.querySelector('.approval-card');
+          const deny = card.querySelector('.approval-secondary').getBoundingClientRect();
+          const allow = card.querySelector('.approval-primary').getBoundingClientRect();
+          const toggle = card.querySelector('.approval-toggle').getBoundingClientRect();
+          const code = card.querySelector('pre code');
+          return deny.right <= allow.left && deny.bottom >= allow.top && deny.top <= allow.bottom &&
+            Math.abs(allow.right - toggle.left) <= 1 && d.defaultView.getComputedStyle(code).backgroundColor === 'rgba(0, 0, 0, 0)';
+        })()`);
+        expect(await footerAligned()).toBe(true);
         artifacts.push(
           await desktop.screenshot(directory, "approval.png", await ui.sidebarBounds()),
         );
+        await ui.resizeSidebar(720);
+        expect(await footerAligned()).toBe(true);
+        artifacts.push(
+          await desktop.screenshot(directory, "approval-wide.png", await ui.sidebarBounds()),
+        );
+        await ui.resizeSidebar(320);
         await ui.setColorTheme("Light Modern");
         artifacts.push(
           await desktop.screenshot(directory, "approval-light.png", await ui.sidebarBounds()),
         );
-        await ui.click(".approval-card summary");
-        expect(await ui.view("d.querySelector('.approval-card details').open")).toBe(true);
-        await ui.click(".approval-card summary");
+        await ui.click(".approval-toggle");
+        expect(await ui.view("!d.querySelector('#approval-details').hidden")).toBe(true);
+        await ui.click(".approval-toggle");
       }
-      await ui.click(".approval-" + button);
+      if (button === "cancel") await ui.click(".approval-toggle");
+      if (button === "secondary") {
+        await ui.click(".approval-command");
+        await ui.escape();
+      } else await ui.click(".approval-" + button);
       await until("插件收到对应答复", () =>
         ui.view(
           `!d.querySelector('.approval-card') && [...d.querySelectorAll('.entry.notice')].some(el => el.textContent.includes(${JSON.stringify("Sandbox result: " + value)}))`,

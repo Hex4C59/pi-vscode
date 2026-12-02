@@ -19,14 +19,15 @@ function selectMarkup(title: string, options = ["Allow once", "Deny"]) {
   );
 }
 
-test("沙盒审批只加粗风险标题，命令和原因可见，模板说明默认收起", () => {
+test("终端审批以原因为标题，先展示风险和命令，再提供拒绝、允许和可展开的详情", () => {
   const html = selectMarkup(sandboxTitle("pwd\nScope: literal"));
-  expect(html).toContain('id="dialog-title">Bash outside sandbox</strong>');
-  expect(html).toContain(">/project<");
+  expect(html).toContain('id="dialog-title">Inspect the build output.</strong>');
+  expect(html).toContain("Bash outside sandbox");
+  expect(html).toContain("工作目录：/project");
   expect(html).toContain("<code>pwd\nScope: literal</code>");
-  expect(html).toContain(">Inspect the build output.</p>");
+  expect(html).toMatch(/approval-secondary[^]*approval-primary[^]*aria-expanded="false"/);
   expect(html).toMatch(
-    /<details><summary>[^<]+<\/summary>[^]*Command timeout: 30s\.[^]*Later commands require new approval\.<\/p><\/details>/,
+    /hidden=""[^]*Command timeout: 30s\.[^]*Later commands require new approval\./,
   );
 });
 

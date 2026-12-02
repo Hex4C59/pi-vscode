@@ -36,6 +36,21 @@ scenario(
     ] as const) {
       await step(`${theme} 的关键字、字符串、注释和数字分别着色`, async () => {
         await ui.setColorTheme(theme);
+        const inline = await ui.view<{ smaller: boolean; inheritsColor: boolean }>(`(() => {
+          const code = d.querySelector('.assistant p > code');
+          const style = d.defaultView.getComputedStyle(code);
+          const paragraph = d.defaultView.getComputedStyle(code.parentElement);
+          return { smaller: parseFloat(style.fontSize) < parseFloat(paragraph.fontSize), inheritsColor: style.color === paragraph.color };
+        })()`);
+        expect(inline).toEqual({ smaller: true, inheritsColor: true });
+        await ui.view("d.querySelector('.assistant p > code').scrollIntoView({block:'start'})");
+        artifacts.push(
+          await desktop.screenshot(
+            directory,
+            theme.includes("Light") ? "inline-light.png" : "inline-dark.png",
+            await ui.sidebarBounds(),
+          ),
+        );
         const colors = await ui.view<string[]>(
           `['keyword','string','comment','number'].map(name=>d.defaultView.getComputedStyle(d.querySelector('${first} pre .hljs-'+name)).color)`,
         );

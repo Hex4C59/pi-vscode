@@ -42,8 +42,8 @@ test("EXEC-01 连续操作默认收起，失败数、命令和文件可查", () 
   expect(html).not.toMatch(/<details class="execution-group"[^>]* open/);
   expect(html).toContain("2 步");
   expect(html).toContain("1 步失败");
-  expect(html).toContain(">npm test<");
-  expect(html).toContain(">src/extension.ts<");
+  expect(html).toContain(">运行命令 · npm test<");
+  expect(html).toContain(">修改文件 · src/extension.ts<");
   expect(html).toContain("&lt;script&gt;plain output&lt;/script&gt;");
 });
 test("EXEC-02 运行摘要标明当前命令，用户通知分隔工具组", () => {
@@ -53,7 +53,8 @@ test("EXEC-02 运行摘要标明当前命令，用户通知分隔工具组", () 
     { kind: "notice", id: 3, text: "等待审批" },
     tool(4, "custom_tool", {}),
   ]);
-  expect(html.match(/>npm run check</g)?.length).toBeGreaterThanOrEqual(2);
+  expect(html).toMatch(/class="live-target"[^]*?运行命令 · npm run check<\/span>/);
+  expect(html).toContain('<span class="step-action">运行命令 · npm run check</span>');
   expect(html).toContain("等待审批");
   expect(html).toContain("custom_tool");
   expect(html.match(/class="execution-heading"/g)).toHaveLength(1);

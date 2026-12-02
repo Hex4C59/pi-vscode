@@ -1,11 +1,11 @@
 // 聊天记录：按记录 ID 渲染，助手 Markdown 净化后再显示，工具内容保持纯文本。
 import { getLanguage } from "../../shared/i18n";
 import { useTranslation } from "../interfaceLanguage";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fileFragment, ResponseMarkdown } from "./responseMarkdown";
 import { CopyButton } from "./copyButton";
 import { ExecutionGroup } from "./executionGroup";
-import { transcriptBlocks } from "./executionSteps";
+import { transcriptBlocks, turnFooters } from "./executionSteps";
 import type { SidebarEntry } from "../../contracts/sidebar";
 
 function MessageTime({ stamp, className }: { stamp: number; className?: string }) {
@@ -48,42 +48,52 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
       {entry.kind === "user" && entry.timestamp !== undefined && (
         <MessageTime className="request-time" stamp={entry.timestamp} />
       )}
-      {entry.kind === "assistant" && (
-        <footer className="reply-footer" aria-label={t("回复操作与来源")}>
-          <CopyButton kind="reply" text={entry.text} label={t("复制整条回复")} />
-          <div className="reply-meta">
-            {entry.timestamp !== undefined && <MessageTime stamp={entry.timestamp} />}
-            {entry.model && (
-              <span className="reply-model" title={entry.model}>
-                {entry.model}
-              </span>
-            )}
-            {entry.totalTokens !== undefined && entry.totalTokens > 0 && (
-              <span title={t("本条助手消息的总 token 数")}>
-                {entry.totalTokens.toLocaleString(getLanguage())} tokens
-              </span>
-            )}
-          </div>
-        </footer>
-      )}
     </>
   );
 });
+
+function ReplyFooter({ entry }: { entry: Extract<SidebarEntry, { kind: "assistant" }> }) {
+  const t = useTranslation();
+  return (
+    <footer className="reply-footer" aria-label={t("回复操作与来源")}>
+      {entry.text && <CopyButton kind="reply" text={entry.text} label={t("复制整条回复")} />}
+      <div className="reply-meta">
+        {entry.timestamp !== undefined && <MessageTime stamp={entry.timestamp} />}
+        {entry.model && (
+          <span className="reply-model" title={entry.model}>
+            {entry.model}
+          </span>
+        )}
+        {entry.totalTokens !== undefined && entry.totalTokens > 0 && (
+          <span title={t("本轮助手回复的总 token 数")}>
+            {entry.totalTokens.toLocaleString(getLanguage())} tokens
+          </span>
+        )}
+      </div>
+    </footer>
+  );
+}
 
 const pageSize = 60;
 
 /** 记录列表；以记录 ID 作为 key，流式更新时保留同一张工具卡。 */
 export const TranscriptView = memo(function TranscriptView({
   entries,
+  settled = true,
   onOpenFile,
   onNewSession,
 }: {
   entries: SidebarEntry[];
+  settled?: boolean;
   onNewSession?(): void;
   onOpenFile(path: string): void;
 }) {
-  const blocks = useMemo(() => transcriptBlocks(entries), [entries]);
+  const blocks = useMemo(
+    () => transcriptBlocks(entries.filter((entry) => entry.kind !== "assistant" || entry.text)),
+    [entries],
+  );
   const t = useTranslation();
+  const footers = useMemo(() => turnFooters(entries, settled), [entries, settled]);
   const [start, setStart] = useState(() => Math.max(0, blocks.length - pageSize));
   const beforePrepend = useRef<number | undefined>(undefined);
   const viewport = useRef<HTMLElement>(null);
@@ -96,7 +106,7 @@ export const TranscriptView = memo(function TranscriptView({
       el.scrollTop = el.scrollHeight - beforePrepend.current;
       beforePrepend.current = undefined;
     } else if (follow.current) el.scrollTop = el.scrollHeight;
-  }, [entries, start]);
+  }, [entries, start, settled]);
   return (
     <main
       id="conversation"
@@ -148,15 +158,21 @@ export const TranscriptView = memo(function TranscriptView({
         </button>
       )}
       <div id="entries">
-        {blocks
-          .slice(start)
-          .map((block) =>
-            block.kind === "execution" ? (
-              <ExecutionGroup key={block.id} steps={block.steps} />
-            ) : (
-              <TranscriptEntryView key={block.id} entry={block} />
-            ),
-          )}
+        {blocks.slice(start).map((block) => {
+          const anchor =
+            block.kind === "execution" ? block.steps[block.steps.length - 1].id : block.id;
+          const footer = footers.get(anchor);
+          return (
+            <Fragment key={block.id}>
+              {block.kind === "execution" ? (
+                <ExecutionGroup steps={block.steps} />
+              ) : (
+                <TranscriptEntryView entry={block} />
+              )}
+              {footer && <ReplyFooter entry={footer} />}
+            </Fragment>
+          );
+        })}
       </div>
       {away && (
         <button

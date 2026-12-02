@@ -150,6 +150,7 @@ export interface AgentStartupFailure {
 /** 当前连接交付的会话变化、输出、扩展交互和进程事件。 */
 export type AgentEvent =
   | { type: "state"; state: AgentState }
+  | { type: "session_info_changed"; name?: string }
   | { type: "agent_start" }
   | { type: "queue_update"; queue: AgentQueue }
   | { type: "agent_settled"; aborted: boolean }

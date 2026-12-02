@@ -245,8 +245,7 @@ scenario(
       await until("顶栏会话按钮可用", () =>
         ui.view("d.querySelector('#session:enabled')?.checkVisibility()"),
       );
-      await ui.click("#session");
-      await until("会话选择器打开", ui.quickPickOpen);
+      await ui.openSessionPicker();
       const items = await ui.quickPickItems();
       expect(
         items.some((item) => item.label === "E2E 会话 A"),
@@ -490,6 +489,33 @@ approvalScenario(
           "tests/fixtures/session-core/holdNewSession.ts",
           "holdNewSession.ts",
         );
+      },
+    }),
+  },
+);
+
+scenario(
+  "AUTO-TITLE",
+  "首轮结束后侧栏同步插件生成的标题",
+  async ({ ui, desktop }) => {
+    const id = await sessionId(ui);
+    await sendPrompt(ui, "你好");
+    await until("Pi 已保存后台生成的名称", async () =>
+      (await listPiSessions(desktop)).some(
+        (session) => session.id === id && session.name === "首轮问候",
+      ),
+    );
+    await until("侧栏自动更新当前会话标题", async () =>
+      (await ui.session()).text.includes("首轮问候"),
+    );
+    expect((await ui.session()).id).toBe(id);
+  },
+  {
+    desktop: () => ({
+      prepare: async ({ agentDir }) => {
+        const dir = join(agentDir, "extensions");
+        await mkdir(dir, { recursive: true });
+        await copyFile("tests/fixtures/session-core/autoTitle.ts", join(dir, "autoTitle.ts"));
       },
     }),
   },

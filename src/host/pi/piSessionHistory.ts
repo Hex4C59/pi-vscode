@@ -22,9 +22,14 @@ async function resolveSessionDir(cwd: string): Promise<string | undefined> {
 /** 用官方 SessionManager 读取当前工作目录的会话，排序和旧格式迁移交给 SDK。 */
 export function createPiSessionHistory(cwd: string): SessionHistory {
   return {
-    async list(): Promise<SessionSummary[]> {
+    async list(signal): Promise<SessionSummary[]> {
       const { SessionManager } = await import("@earendil-works/pi-coding-agent");
-      const sessions = await SessionManager.list(cwd, await resolveSessionDir(cwd));
+      const sessions = await SessionManager.list(
+        cwd,
+        await resolveSessionDir(cwd),
+        undefined,
+        signal,
+      );
       return sessions.map(({ path, id, name, firstMessage, messageCount, modified }) => ({
         path,
         id,

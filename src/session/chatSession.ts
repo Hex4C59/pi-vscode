@@ -111,6 +111,7 @@ export class ChatSession {
   private pendingCreation?: { id: number; target: SessionTarget };
   private pluginRevision = 0;
   private permissionsRequest?: AgentConnection;
+  private historyPicker?: AbortController;
   private extensionCatalog?: Promise<AgentCommand[]>;
   private readonly pluginStatuses = new Map<string, string>();
   private readonly pluginWidgets = new Map<string, PluginDisplay["widgets"][number]>();
@@ -236,7 +237,7 @@ export class ChatSession {
     const connection = this.connection;
     const running = this.status.phase === "running";
     if (!connection || this.acceptingPrompt || !text.trim()) return false;
-    if (mode === "prompt" ? this.status.phase !== "idle" : !running) return false;
+    if (mode === "prompt" ? !this.currentStatus().actions.canPrompt : !running) return false;
     let prompt: PreparedPrompt = { text };
     if (prepare) {
       const sessionId = this.status.session?.id;
@@ -407,11 +408,26 @@ export class ChatSession {
   }
 
   /** 选择一条已保存会话并在空闲时切换。 */
-  async pickSession(pick: (sessions: SessionSummary[]) => Promise<SessionSummary | undefined>) {
+  async pickSession(
+    pick: (
+      sessions: Promise<SessionSummary[]>,
+      signal: AbortSignal,
+    ) => Promise<SessionSummary | undefined>,
+  ) {
     await this.whileIdle(async (connection) => {
-      const sessions = (await this.options.history?.list()) ?? [];
-      if (this.connection !== connection) return;
-      const chosen = await pick(sessions);
+      const controller = new AbortController();
+      this.historyPicker = controller;
+      let chosen: SessionSummary | undefined;
+      try {
+        // 先把窗口交给工作台，SDK 初始化和磁盘扫描随后进行。
+        const sessions = Promise.resolve().then(
+          () => this.options.history?.list(controller.signal) ?? [],
+        );
+        chosen = await pick(sessions, controller.signal);
+      } finally {
+        controller.abort();
+        if (this.historyPicker === controller) this.historyPicker = undefined;
+      }
       if (!chosen || this.connection !== connection) return;
       await this.switchWith(connection, chosen.path, chosen.id);
     });
@@ -510,9 +526,7 @@ export class ChatSession {
   async openPermissions() {
     if (!this.status.hasPermissionsCommand || !this.currentStatus().actions.canChangeSettings)
       return;
-    await this.whileIdle(async (connection) => {
-      await this.requestPermissions(connection);
-    });
+    await this.settingsOperation((connection) => this.requestPermissions(connection));
   }
 
   private async requestPermissions(connection: AgentConnection) {
@@ -533,7 +547,7 @@ export class ChatSession {
 
   /** 空闲时接续当前会话，返回新进程实际发现的扩展命令。 */
   async applyPlugins() {
-    if (!this.currentStatus().actions.canChangeSettings || this.acceptingPrompt || this.activeRun)
+    if (!this.currentStatus().actions.canManageSessions || this.acceptingPrompt || this.activeRun)
       throw new Error(t("请等当前任务和审批结束后再应用插件变更。"));
     const revision = this.pluginRevision;
     const id = this.status.session!.id;
@@ -608,6 +622,7 @@ export class ChatSession {
 
   /** 先断开会话对旧连接的引用，再让子进程退出。 */
   dispose() {
+    this.historyPicker?.abort();
     this.connectionRevision++;
     this.connecting = undefined;
     this.pendingCreation = undefined;
@@ -645,7 +660,7 @@ export class ChatSession {
 
   private async whileIdle(action: (connection: AgentConnection) => Promise<void>) {
     const connection = this.connection;
-    if (!connection || this.status.phase !== "idle") return;
+    if (!connection || !this.currentStatus().actions.canManageSessions) return;
     this.setPhase("working");
     try {
       await action(connection);
@@ -721,7 +736,8 @@ export class ChatSession {
   }
 
   private currentStatus(): SessionStatus {
-    const idle = this.status.phase === "idle" && this.dialogs.size === 0;
+    const settingsAvailable = this.dialogs.size === 0 && this.pendingSettings.size === 0;
+    const idle = this.status.phase === "idle" && settingsAvailable;
     const running = this.status.phase === "running";
     const dialog = this.dialogs.values().next().value;
     return {
@@ -759,7 +775,7 @@ export class ChatSession {
         canStop: running,
         canEnqueue: running,
         canManageSessions: idle,
-        canChangeSettings: idle,
+        canChangeSettings: idle || (running && settingsAvailable),
         canOpenPiTerminal: this.status.startupDiagnostic !== undefined,
       },
     };
@@ -824,8 +840,9 @@ export class ChatSession {
   ): Promise<T> {
     const connection = this.connection;
     if (!connection) throw new Error(t("Pi 尚未连接。"));
-    if (this.status.phase !== "idle") throw new Error(t("Pi 正在处理上一项操作，请稍后再改设置。"));
-    this.setPhase("working");
+    if (!this.currentStatus().actions.canChangeSettings)
+      throw new Error(t("Pi 正在处理上一项操作，请稍后再改设置。"));
+    const startedIdle = this.status.phase === "idle";
     // 会话一变，挂起的设置请求立即结束，不让旧结果写回新状态。
     let abort: (error: Error) => void = () => {};
     const aborted = new Promise<never>((_, reject) => {
@@ -833,15 +850,19 @@ export class ChatSession {
       this.pendingSettings.add(abort);
     });
     try {
-      const result = await Promise.race([action(connection), aborted]);
-      if (this.connection === connection) this.setPhase(this.activeRun ? "running" : "idle");
-      return result;
+      if (startedIdle) this.setPhase("working");
+      else this.publishStatus();
+      return await Promise.race([action(connection), aborted]);
     } catch (error) {
-      if (this.connection === connection) this.setPhase(this.activeRun ? "running" : "idle");
       throw error instanceof Error ? error : new Error(String(error));
     } finally {
       // 只移除自己，别把其他仍在进行的设置一并解除。
       this.pendingSettings.delete(abort);
+      if (this.connection === connection) {
+        if (startedIdle && this.status.phase === "working")
+          this.setPhase(this.activeRun ? "running" : "idle");
+        else this.publishStatus();
+      }
     }
   }
 
@@ -878,7 +899,11 @@ export class ChatSession {
           this.stoppingApprovals.add(event.id);
           break;
         }
-        if (event.method === "select" && this.permissionsRequest === connection) {
+        if (
+          event.method === "select" &&
+          this.permissionsRequest === connection &&
+          (!this.activeRun || /^Select permission mode(?:$| \(current: .+\)$)/.test(event.title))
+        ) {
           this.permissionsRequest = undefined;
           this.dialogs.set(event.id, { ...event, presentation: "permissions" });
         } else this.dialogs.set(event.id, event);
@@ -943,6 +968,12 @@ export class ChatSession {
 
   private onEvent(connection: AgentConnection, event: AgentEvent) {
     switch (event.type) {
+      case "session_info_changed":
+        if (this.status.session && this.status.session.name !== event.name) {
+          this.status.session = { ...this.status.session, name: event.name };
+          this.publishStatus();
+        }
+        break;
       case "state": {
         const changed = event.state.sessionId !== this.status.session?.id;
         this.applyState(event.state);

@@ -1,4 +1,5 @@
 // 审批卡：拆开 permissions 的纯文本选择提示，按原选项值应答。
+import { useState } from "react";
 import type { SidebarDialog } from "../contracts/sidebar";
 import { t } from "../shared/i18n";
 
@@ -103,52 +104,83 @@ export function ApprovalCard({
   onAnswer(value: string | null): void;
 }) {
   const preview = approvalPreview(dialog.title);
+  const [expanded, setExpanded] = useState(false);
+  const terminal = /^(Bash|PowerShell) outside sandbox$/.test(preview.title);
+  const headline = preview.reason || preview.title;
   return (
-    <section id="interaction" className="interaction approval-card" aria-labelledby="dialog-title">
+    <section
+      id="interaction"
+      className="interaction approval-card"
+      aria-labelledby="dialog-title"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          event.preventDefault();
+          onAnswer("Deny");
+        }
+      }}
+    >
       <div className="approval-header">
-        <span className="icon mode-shield-alert approval-warning" aria-hidden="true" />
-        <strong id="dialog-title">{preview.title}</strong>
-        {preview.cwd !== undefined && (
-          <span className="approval-cwd" title={t("工作目录：{0}", preview.cwd)}>
-            {preview.cwd}
-          </span>
-        )}
-        <button
-          type="button"
-          className="approval-cancel"
-          aria-label={t("取消")}
-          title={t("取消")}
-          onClick={() => onAnswer(null)}
+        <span
+          className={terminal ? "approval-terminal" : "icon mode-shield-alert"}
+          aria-hidden="true"
         >
-          ×
-        </button>
+          {terminal ? "›_" : ""}
+        </span>
+        <span>{terminal ? t("终端") : t("工具执行审批")}</span>
+        {preview.reason && <span className="approval-risk">{preview.title}</span>}
       </div>
+      <strong id="dialog-title">{headline}</strong>
       {preview.operation !== undefined && (
         <pre className="approval-command" tabIndex={0}>
           <code>{preview.operation}</code>
         </pre>
       )}
-      {preview.reason && <p className="approval-reason">{preview.reason}</p>}
       {preview.body && <p className="approval-body">{preview.body}</p>}
-      {preview.details && (
-        <details>
-          <summary>{t("详情")}</summary>
-          {preview.details.map((line) => (
-            <p key={line}>{line}</p>
-          ))}
-        </details>
-      )}
       <div className="approval-actions">
-        {dialog.options.map((option) => (
+        {dialog.options
+          .filter((option) => option !== "Allow once")
+          .map((option) => (
+            <button
+              type="button"
+              key={option}
+              className="approval-secondary"
+              onClick={() => onAnswer(option)}
+            >
+              {option === "Deny" ? (
+                <>
+                  {t("拒绝")} <kbd aria-hidden="true">Esc</kbd>
+                </>
+              ) : (
+                option
+              )}
+            </button>
+          ))}
+        <div className="approval-split">
+          <button type="button" className="approval-primary" onClick={() => onAnswer("Allow once")}>
+            {t("允许这次")} <kbd aria-hidden="true">↵</kbd>
+          </button>
           <button
             type="button"
-            key={option}
-            className={option === "Allow once" ? "approval-primary" : "approval-secondary"}
-            onClick={() => onAnswer(option)}
+            className="approval-toggle"
+            aria-expanded={expanded}
+            aria-controls="approval-details"
+            aria-label={t("详情")}
+            title={t("详情")}
+            onClick={() => setExpanded(!expanded)}
           >
-            {option}
+            <span className="icon" aria-hidden="true" />
           </button>
+        </div>
+      </div>
+      <div id="approval-details" hidden={!expanded}>
+        {preview.cwd !== undefined && <p>{t("工作目录：{0}", preview.cwd)}</p>}
+        {preview.details?.map((line) => (
+          <p key={line}>{line}</p>
         ))}
+        <button type="button" className="quiet approval-cancel" onClick={() => onAnswer(null)}>
+          {t("取消")}
+        </button>
       </div>
     </section>
   );
