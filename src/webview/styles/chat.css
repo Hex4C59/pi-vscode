@@ -51,11 +51,11 @@ body {
 .startup-mark {
   width: 64px;
   height: 80px;
-  background: url(piStartup.svg) center / contain no-repeat;
+  background: url(../../../media/piStartup.svg) center / contain no-repeat;
 }
 @media (prefers-reduced-motion: reduce) {
   .startup-mark {
-    background: url(piWelcome.svg) center / 44px no-repeat;
+    background: url(../../../media/piWelcome.svg) center / 44px no-repeat;
   }
 }
 button,
@@ -110,34 +110,34 @@ button.quiet:hover:not(:disabled) {
   mask: var(--glyph) center/contain no-repeat;
 }
 .i-plus {
-  --glyph: url(icons/plus.svg);
+  --glyph: url(../../../media/icons/plus.svg);
 }
 .i-clock {
-  --glyph: url(icons/clock.svg);
+  --glyph: url(../../../media/icons/clock.svg);
 }
 .i-settings {
-  --glyph: url(icons/settings.svg);
+  --glyph: url(../../../media/icons/settings.svg);
 }
 .i-chevron {
-  --glyph: url(icons/chevron-down.svg);
+  --glyph: url(../../../media/icons/chevron-down.svg);
 }
 .i-image {
-  --glyph: url(icons/image.svg);
+  --glyph: url(../../../media/icons/image.svg);
 }
 .i-shield {
-  --glyph: url(icons/shield-check.svg);
+  --glyph: url(../../../media/icons/shield-check.svg);
 }
 .i-send {
-  --glyph: url(icons/arrow-up.svg);
+  --glyph: url(../../../media/icons/arrow-up.svg);
 }
 .i-stop {
-  --glyph: url(icons/square.svg);
+  --glyph: url(../../../media/icons/square.svg);
 }
 .i-back {
-  --glyph: url(icons/arrow-left.svg);
+  --glyph: url(../../../media/icons/arrow-left.svg);
 }
 .i-refresh {
-  --glyph: url(icons/refresh-cw.svg);
+  --glyph: url(../../../media/icons/refresh-cw.svg);
 }
 .icon-button,
 .submit-action {
@@ -305,7 +305,7 @@ button.session {
 .welcome-mark {
   width: 34px;
   height: 34px;
-  background: url(piWelcome.svg) center/contain no-repeat;
+  background: url(../../../media/piWelcome.svg) center/contain no-repeat;
 }
 #empty h1 {
   margin: 0;
@@ -902,28 +902,28 @@ textarea::placeholder {
   height: 16px;
 }
 .mode-settings {
-  --glyph: url(icons/settings.svg);
+  --glyph: url(../../../media/icons/settings.svg);
 }
 .mode-hand {
-  --glyph: url(icons/hand.svg);
+  --glyph: url(../../../media/icons/hand.svg);
 }
 .mode-list-checks {
-  --glyph: url(icons/list-checks.svg);
+  --glyph: url(../../../media/icons/list-checks.svg);
 }
 .mode-compass {
-  --glyph: url(icons/compass.svg);
+  --glyph: url(../../../media/icons/compass.svg);
 }
 .mode-book-open {
-  --glyph: url(icons/book-open.svg);
+  --glyph: url(../../../media/icons/book-open.svg);
 }
 .mode-sparkles {
-  --glyph: url(icons/sparkles.svg);
+  --glyph: url(../../../media/icons/sparkles.svg);
 }
 .mode-shield-alert {
-  --glyph: url(icons/shield-alert.svg);
+  --glyph: url(../../../media/icons/shield-alert.svg);
 }
 .mode-check {
-  --glyph: url(icons/check.svg);
+  --glyph: url(../../../media/icons/check.svg);
 }
 .mode-check {
   width: 14px;
@@ -1006,7 +1006,7 @@ select option {
   white-space: nowrap;
 }
 .model-glyph {
-  --glyph: url(pi.svg);
+  --glyph: url(../../../media/pi.svg);
   width: 13px;
   height: 13px;
 }

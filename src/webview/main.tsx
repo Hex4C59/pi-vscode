@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { setLanguage } from "../shared/i18n";
 import { ChatApp } from "./chatApp";
+import "./styles/chat.css";
 import type { SidebarWebviewApi } from "./useSidebar";
 
 declare function acquireVsCodeApi(): SidebarWebviewApi;

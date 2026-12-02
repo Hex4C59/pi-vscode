@@ -174,7 +174,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
     // asWebviewUri 要具体文件，传目录会得到一个指向目录的地址。
     webview.html = chatHtml(
       webview,
-      vscode.Uri.joinPath(media, "chat.css"),
+      vscode.Uri.joinPath(out, "chat.css"),
       vscode.Uri.joinPath(out, "chat.js"),
     );
 

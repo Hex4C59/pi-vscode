@@ -1,4 +1,4 @@
-/* 回复代码块沿用工作台的编辑器表面、字号和焦点边框。 */
+/* 回复代码块：沿用工作台的编辑器表面、字号和焦点边框。 */
 .code-block {
   --code-bg: var(--vscode-editor-background);
   --code-ink: var(--vscode-editor-foreground);

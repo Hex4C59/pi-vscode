@@ -71,6 +71,9 @@ src/
       piTerminal.ts
       selection.ts
   webview/
+    styles/
+      chat.css
+      codeBlock.css
     interfaceLanguage.ts
     main.tsx
     chatApp.tsx

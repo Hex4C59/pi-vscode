@@ -19,6 +19,7 @@ const watch = process.argv.includes("--watch");
 const webview = {
   ...shared,
   entryPoints: ["src/webview/main.tsx"],
+  external: ["./media/*"],
   jsx: "automatic",
   minify: !watch,
   target: "es2022",
