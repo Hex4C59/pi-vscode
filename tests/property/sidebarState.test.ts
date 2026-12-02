@@ -84,7 +84,7 @@ const snapshot = fc
       entries: [...text, ...tools],
       status: {
         phase,
-        permissions: { selected: "confirm", applied: "confirm" },
+
         session: { id: sessionId },
         model,
         thinkingLevel: "low",
@@ -303,7 +303,7 @@ test("SIDEBAR-P01 设置成功后新模型成为确认值，候选按请求登�
     entries: [],
     status: {
       phase: "idle",
-      permissions: { selected: "confirm", applied: "confirm" },
+
       session: { id: "session-a", name: "会话甲" },
       model: modelA,
       thinkingLevel: "off",

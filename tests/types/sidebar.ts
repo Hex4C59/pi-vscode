@@ -4,7 +4,7 @@ import type { HostToWebview, WebviewToHost } from "../../src/contracts/sidebar";
 const model = { provider: "e2e", id: "fixture" };
 const status = {
   phase: "idle" as const,
-  permissions: { selected: "confirm" as const, applied: "confirm" as const },
+
   session: { id: "session-a", name: "会话 A" },
   model,
   thinkingLevel: "low",

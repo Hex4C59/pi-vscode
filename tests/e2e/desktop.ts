@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { connectCdp, until, type Cdp } from "./cdp";
 import { originalText, startFakeModel } from "../fixtures/fake-model-server";
@@ -64,6 +64,7 @@ async function stop(child: ChildProcess, finished: Promise<unknown>) {
 }
 
 type DesktopOptions = {
+  approvalFixture?: boolean;
   fixtureExtension?: string;
   workspace?: string;
   additionalFolders?: string[];
@@ -169,7 +170,16 @@ export async function createDesktop(options: DesktopOptions = {}) {
         ),
         writeFile(
           join(agent, "settings.json"),
-          JSON.stringify({ defaultProvider: "e2e", defaultModel: "fixture" }),
+          JSON.stringify({
+            defaultProvider: "e2e",
+            defaultModel: "fixture",
+            ...(options.approvalFixture && {
+              extensions: [
+                resolve("tests/fixtures/approvalPlugin.ts"),
+                resolve("tests/fixtures/permissionsCommand.ts"),
+              ],
+            }),
+          }),
         ),
         writeFile(
           join(agent, "models.json"),

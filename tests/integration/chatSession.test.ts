@@ -111,6 +111,7 @@ test("SETTINGS-01 读取设置、同步 Pi 确认值并拒绝未知选择", asyn
     expect(fixture.connections[0]!.calls).toEqual([
       "get_state",
       "get_entries",
+      "get_commands",
       "get_state",
       "list_models",
       "list_thinking_levels",
@@ -346,7 +347,7 @@ test("SESSION-02 等 Pi 接受提问后再发送中止", async () => {
     await Promise.all([prompt, stop]);
     expect(await readFile(join(cwd, "commands"), "utf8")).toBe(
       // 停止全部要在提问被接受后先清空队列，再中止本轮。
-      "get_state\nget_entries\nprompt\naccepted\nclear_queue\nabort\n",
+      "get_state\nget_entries\nget_commands\nprompt\naccepted\nclear_queue\nabort\n",
     );
     expect(phase(messages)).toBe("idle");
     expect(messages).toContainEqual(

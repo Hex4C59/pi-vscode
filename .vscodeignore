@@ -8,6 +8,7 @@
 .env*
 **/*.vsix
 out/*.map
+out/toolPermissions.js
 src/**
 tests/**
 test-results/**

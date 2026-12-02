@@ -1,4 +1,5 @@
-// Pi 工具权限扩展：按来源限制工具，在确认模式为内置文件工具保留写前 Diff。
+// 测试用 Pi 插件：产生工具审批和可在编辑器预览的写入请求。
+import { setLanguage, t } from "../../src/shared/i18n";
 import { constants } from "node:fs";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -9,14 +10,12 @@ import {
   type ExtensionToolContext,
   type SourceInfo,
 } from "@earendil-works/pi-coding-agent";
-import type { AgentToolApproval, AgentWritePreview } from "../../session/agentPort";
-import {
-  isPermissionMode,
-  permissionModeEnv,
-  toolApprovalTitle,
-  toolPermissionsStatusKey,
-} from "./toolPermissionsProtocol";
-import { writeApprovalTitle } from "./writeApprovalProtocol";
+import type { AgentToolApproval, AgentWritePreview } from "../../src/session/agentPort";
+import { toolApprovalTitle } from "../../src/host/pi/toolPermissionsProtocol";
+import { writeApprovalTitle } from "../../src/host/pi/writeApprovalProtocol";
+const permissionModeEnv = "PI_VSCODE_PERMISSION_MODE";
+const toolPermissionsStatusKey = "pi-vscode.tool-permissions.mode";
+const isPermissionMode = (mode: string) => ["confirm", "read_only", "auto"].includes(mode);
 
 const readTools = new Set(["read", "grep", "find", "ls"]);
 
@@ -51,7 +50,7 @@ async function approveAndWrite(
   const preview: AgentWritePreview = { ...change, before: before?.toString("utf8") ?? null };
   const approved = await ctx.ui.confirm(writeApprovalTitle, JSON.stringify(preview), { signal });
   signal?.throwIfAborted();
-  if (!approved) throw new Error(`用户拒绝了 ${change.tool} 写入 ${change.path}。`);
+  if (!approved) throw new Error(t("用户拒绝了 {0} 写入 {1}。", change.tool, change.path));
 
   const current = await readOriginal(change.path);
   if (before === null ? current !== null : current === null || !before.equals(current)) {
@@ -66,20 +65,22 @@ async function approveAndWrite(
 
 /** 每条 RPC 连接固定权限模式，文件工具在实际写入处确认。 */
 export default function (pi: ExtensionAPI) {
+  setLanguage(process.env.PI_VSCODE_LANGUAGE);
   const mode = process.env[permissionModeEnv] ?? "confirm";
-  if (!isPermissionMode(mode)) throw new Error(`无效的工具权限模式：${mode}。`);
+  if (!isPermissionMode(mode)) throw new Error(t("无效的工具权限模式：{0}。", mode));
   const fileToolSources = new Map<string, SourceInfo>();
 
   pi.on("tool_call", async (event, ctx) => {
     if (ctx.mode !== "rpc") return;
     const source = pi.getAllTools().find(({ name }) => name === event.toolName)?.sourceInfo;
-    if (ctx.signal?.aborted) return { block: true, reason: `已取消执行工具 ${event.toolName}。` };
+    if (ctx.signal?.aborted)
+      return { block: true, reason: t("已取消执行工具 {0}。", event.toolName) };
     if (mode === "auto") return;
     if (source?.source === "builtin" && readTools.has(event.toolName)) return;
     if (mode === "read_only") {
       return {
         block: true,
-        reason: `只读工具模式阻止 ${event.toolName}，仅允许 Pi 内置 read、grep、find、ls。`,
+        reason: t("只读工具模式阻止 {0}，仅允许 Pi 内置 read、grep、find、ls。", event.toolName),
       };
     }
 
@@ -101,8 +102,9 @@ export default function (pi: ExtensionAPI) {
     const approved = await ctx.ui.confirm(toolApprovalTitle, JSON.stringify(approval), {
       signal: ctx.signal,
     });
-    if (ctx.signal?.aborted) return { block: true, reason: `已取消执行工具 ${event.toolName}。` };
-    if (!approved) return { block: true, reason: `用户拒绝执行工具 ${event.toolName}。` };
+    if (ctx.signal?.aborted)
+      return { block: true, reason: t("已取消执行工具 {0}。", event.toolName) };
+    if (!approved) return { block: true, reason: t("用户拒绝执行工具 {0}。", event.toolName) };
   });
 
   pi.on("session_start", (_event, ctx) => {

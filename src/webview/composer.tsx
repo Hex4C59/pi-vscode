@@ -1,4 +1,5 @@
 // 输入区：处理候选、提问和截图粘贴，保留浏览器的文本编辑操作。
+import { t } from "../shared/i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { SidebarCommand, SidebarReference } from "../contracts/sidebar";
 import { referenceLabel } from "../shared/reference";
@@ -100,7 +101,7 @@ export function Composer({
   const [expandedImages, setExpandedImages] = useState<ReadonlySet<string>>(() => new Set());
   const search = commandSearch ?? fileSearch;
   const kind = commandSearch ? "command" : "file";
-  const candidateName = commandSearch ? "命令" : "文件";
+  const candidateName = commandSearch ? t("命令") : t("文件");
   const listId = `${kind}-candidates`;
   const optionId = (index: number) => `${kind}-candidate-${index}`;
   const items: Candidate[] = commandSearch
@@ -185,23 +186,23 @@ export function Composer({
       }}
     >
       {queue && (queue.steering.length || queue.followUp.length) ? (
-        <ul id="queue" className="queue" aria-label="等待投递的消息">
+        <ul id="queue" className="queue" aria-label={t("等待投递的消息")}>
           {queue.steering.map((text, index) => (
             <li key={`steering-${index}`} data-kind="steering">
-              <span className="queue-kind">插话</span>
+              <span className="queue-kind">{t("插话")}</span>
               {text}
             </li>
           ))}
           {queue.followUp.map((text, index) => (
             <li key={`follow-up-${index}`} data-kind="follow_up">
-              <span className="queue-kind">追加</span>
+              <span className="queue-kind">{t("追加")}</span>
               {text}
             </li>
           ))}
         </ul>
       ) : null}
       {references.length ? (
-        <ul id="references" className="references" aria-label="引用">
+        <ul id="references" className="references" aria-label={t("引用")}>
           {references.map((reference) => {
             const { id, kind } = reference;
             const label = referenceLabel(reference);
@@ -221,8 +222,8 @@ export function Composer({
                     <button
                       type="button"
                       className="quiet remove-reference image-reference-remove"
-                      aria-label={`移除引用 ${label}`}
-                      title="移除图片"
+                      aria-label={t("移除引用 {0}", label)}
+                      title={t("移除图片")}
                       onClick={() => onRemoveReference(id)}
                     >
                       ×
@@ -274,7 +275,7 @@ export function Composer({
                 <button
                   type="button"
                   className="quiet remove-reference"
-                  aria-label={`移除引用 ${label}`}
+                  aria-label={t("移除引用 {0}", label)}
                   onClick={() => onRemoveReference(id)}
                 >
                   ×
@@ -291,7 +292,7 @@ export function Composer({
               id={listId}
               className="candidates"
               role="listbox"
-              aria-label={commandSearch ? "Pi 扩展命令" : "工作区文件"}
+              aria-label={commandSearch ? t("Pi 扩展命令") : t("工作区文件")}
             >
               {items.map(({ id, label, command }, index) => (
                 <li
@@ -321,7 +322,9 @@ export function Composer({
             {!items.length ? (
               <div role="status">
                 {search.error ??
-                  (search.items ? `没有匹配的${candidateName}` : `正在搜索${candidateName}…`)}
+                  (search.items
+                    ? t("没有匹配的{0}", candidateName)
+                    : t("正在搜索{0}…", candidateName))}
               </div>
             ) : null}
           </div>
@@ -330,12 +333,12 @@ export function Composer({
           ref={textarea}
           id="prompt"
           rows={1}
-          aria-label="提问内容"
+          aria-label={t("提问内容")}
           aria-autocomplete="list"
           aria-controls={search ? listId : undefined}
           aria-activedescendant={activeId}
-          placeholder="与 Pi 对话"
-          title="描述任务，@ 引用文件，/ 选择命令"
+          placeholder={t("与 Pi 对话")}
+          title={t("描述任务，@ 引用文件，/ 选择命令")}
           value={draft}
           onPaste={(event) => {
             const images = Array.from(event.clipboardData.files).filter(({ type }) =>
@@ -400,23 +403,23 @@ export function Composer({
           }}
         />
       </div>
-      {isPastingImage ? <div role="status">正在添加截图…</div> : null}
+      {isPastingImage ? <div role="status">{t("正在添加截图…")}</div> : null}
       {promptError ? (
         <div id="prompt-error" className="prompt-error" role="alert">
           {promptError}
         </div>
       ) : null}
       <div className="actions">
-        <div className="composer-tools" role="group" aria-label="上下文与设置">
+        <div className="composer-tools" role="group" aria-label={t("上下文与设置")}>
           {contextActions}
-          {modelPicker}
         </div>
-        <div className="composer-execute" role="group" aria-label="消息操作">
+        <div className="composer-execute" role="group" aria-label={t("模型与消息操作")}>
+          {modelPicker}
           <button
             id="stop"
             className="submit-action"
-            title="停止"
-            aria-label="停止"
+            title={t("停止")}
+            aria-label={t("停止")}
             type="button"
             hidden={!canStop}
             onClick={onStop}
@@ -432,8 +435,8 @@ export function Composer({
                   className="quiet"
                   popoverTarget="queue-actions"
                   aria-haspopup="menu"
-                  aria-label="选择消息投递方式"
-                  title="选择消息投递方式"
+                  aria-label={t("选择消息投递方式")}
+                  title={t("选择消息投递方式")}
                 >
                   <span aria-hidden="true">≡</span>
                   <span className="icon i-chevron" aria-hidden="true" />
@@ -442,7 +445,7 @@ export function Composer({
                   id="queue-actions"
                   ref={queueMenu}
                   role="menu"
-                  aria-label="消息投递"
+                  aria-label={t("消息投递")}
                   popover="auto"
                   onToggle={(e) => {
                     if (e.newState === "open") queueMenu.current?.querySelector("button")?.focus();
@@ -460,7 +463,8 @@ export function Composer({
                     id="queue-follow-up"
                     onClick={() => sendQueued("follow_up")}
                   >
-                    <span aria-hidden="true">＋</span>追加到队列
+                    <span aria-hidden="true">＋</span>
+                    {t("追加到队列")}
                   </button>
                   <button
                     type="button"
@@ -468,7 +472,8 @@ export function Composer({
                     id="queue-steer"
                     onClick={() => sendQueued("steer")}
                   >
-                    <span aria-hidden="true">↳</span>插话
+                    <span aria-hidden="true">↳</span>
+                    {t("插话")}
                   </button>
                 </div>
               </>
@@ -477,9 +482,9 @@ export function Composer({
             <button
               id="send"
               className="submit-action"
-              aria-label="发送"
+              aria-label={t("发送")}
               type="submit"
-              title={draft.trim() ? "发送（Enter） · Shift+Enter 换行" : "输入消息后可以发送"}
+              title={draft.trim() ? t("发送（Enter） · Shift+Enter 换行") : t("输入消息后可以发送")}
               disabled={!sendEnabled}
             >
               <span className="icon i-send" aria-hidden="true" />

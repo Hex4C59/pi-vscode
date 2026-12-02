@@ -84,6 +84,9 @@ function createFixture() {
     await flushIo();
     connection.resolveEntries();
     await ready;
+    const discovery = requests.pop()!;
+    discovery.resolve(commands);
+    await flushIo();
     return connection;
   };
   return { session, bind, connect, requests, sent };

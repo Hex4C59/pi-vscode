@@ -1,5 +1,6 @@
 // 侧栏视图：注册 Webview，把每个页面绑定接到宿主，并在释放时清理。
 import * as vscode from "vscode";
+import { getLanguage, isLanguage, setLanguage, t } from "../../shared/i18n";
 import type { HostToWebview, WebviewToHost } from "../../contracts/sidebar";
 import type { ChatSession } from "../../session/chatSession";
 import type { PluginCatalog } from "../../session/pluginCatalog";
@@ -33,6 +34,8 @@ async function findWorkspaceFiles(folder: vscode.WorkspaceFolder, signal: AbortS
 export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly viewType = "pi.chat";
   private readonly editorListener: vscode.Disposable;
+  private readonly languageListener: vscode.Disposable;
+  private webview?: vscode.Webview;
   private readonly changePreview: ReturnType<typeof createChangePreview>;
   private editor = vscode.window.activeTextEditor;
   private host: ReturnType<typeof createChatHost>;
@@ -45,6 +48,17 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
     plugins: PluginCatalog,
     private readonly openPiTerminal: () => void,
   ) {
+    const syncLanguage = () => {
+      const language = setLanguage(vscode.workspace.getConfiguration("pi").get("language"));
+      void this.webview?.postMessage({
+        type: "interface_language",
+        language,
+      } satisfies HostToWebview);
+    };
+    syncLanguage();
+    this.languageListener = vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("pi.language")) syncLanguage();
+    });
     this.editorListener = vscode.window.onDidChangeActiveTextEditor((editor) => {
       if (editor) this.editor = editor;
     });
@@ -64,17 +78,17 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
       attachments,
       pickImage: async () => {
         const selected = await vscode.window.showOpenDialog({
-          title: "选择图片附件",
-          openLabel: "添加图片",
+          title: t("选择图片附件"),
+          openLabel: t("添加图片"),
           defaultUri: folder?.uri,
           canSelectFiles: true,
           canSelectFolders: false,
           canSelectMany: false,
-          filters: { 图片: ["png", "jpg", "jpeg"] },
+          filters: { [t("图片")]: ["png", "jpg", "jpeg"] },
         });
         const image = selected?.[0];
         if (!image) return;
-        if (image.scheme !== "file") throw new Error("请选择本地图片。");
+        if (image.scheme !== "file") throw new Error(t("请选择本地图片。"));
         return image.fsPath;
       },
       showQuickPick: async (items, options) =>
@@ -90,7 +104,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
           editor.viewColumn !== group.viewColumn ||
           !vscode.window.visibleTextEditors.includes(editor)
         )
-          throw new Error("请先打开一个活动文件。");
+          throw new Error(t("请先打开一个活动文件。"));
         const { document } = editor;
         if (!vscode.window.activeTextEditor) {
           const tab = group.activeTab?.input;
@@ -98,15 +112,15 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
             !(tab instanceof vscode.TabInputText) ||
             tab.uri.toString() !== document.uri.toString()
           )
-            throw new Error("请先打开一个活动文件。");
+            throw new Error(t("请先打开一个活动文件。"));
         }
         if (!attachments || document.uri.scheme !== "file")
-          throw new Error("请在 Pi 使用的工作区文件夹中选择诊断。");
+          throw new Error(t("请在 Pi 使用的工作区文件夹中选择诊断。"));
         const line = editor.selection.active.line;
         const version = document.version;
         await attachments.diagnosticPath(document.uri.fsPath);
         if (document.isClosed || document.version !== version)
-          throw new Error("文件已经变化，请重新选择诊断。");
+          throw new Error(t("文件已经变化，请重新选择诊断。"));
         return pickDiagnostic(
           {
             file: document.uri.fsPath,
@@ -125,7 +139,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
           vscode.languages.getDiagnostics(document.uri),
           (choices) =>
             vscode.window.showQuickPick(choices, {
-              placeHolder: "选择要添加的诊断",
+              placeHolder: t("选择要添加的诊断"),
               matchOnDetail: true,
             }),
         );
@@ -153,6 +167,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
   /** 页面就绪后由宿主发快照；每次加载建立独立绑定。 */
   resolveWebviewView(view: vscode.WebviewView) {
     const { webview } = view;
+    this.webview = webview;
     const media = vscode.Uri.joinPath(this.extension, "media");
     const out = vscode.Uri.joinPath(this.extension, "out");
     webview.options = { enableScripts: true, localResourceRoots: [media, out] };
@@ -166,11 +181,29 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
     this.binding?.dispose();
     const binding = this.host.bind((message: HostToWebview) => void webview.postMessage(message));
     this.binding = binding;
-    const messages = webview.onDidReceiveMessage((message: WebviewToHost) =>
-      binding.receive(message),
-    );
+    const messages = webview.onDidReceiveMessage(async (message: WebviewToHost) => {
+      if (message.type === "ready") {
+        await webview.postMessage({
+          type: "interface_language",
+          language: getLanguage(),
+        } satisfies HostToWebview);
+      }
+      if (message.type === "set_interface_language") {
+        if (!isLanguage(message.language)) return;
+        try {
+          await vscode.workspace
+            .getConfiguration("pi")
+            .update("language", message.language, vscode.ConfigurationTarget.Global);
+        } catch (error) {
+          void vscode.window.showErrorMessage(t("无法保存界面语言：{0}", String(error)));
+        }
+        return;
+      }
+      return binding.receive(message);
+    });
     view.onDidDispose(() => {
       messages.dispose();
+      if (this.webview === webview) this.webview = undefined;
       binding.dispose();
       if (this.binding === binding) this.binding = undefined;
     });
@@ -179,6 +212,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
   /** 关闭窗口时清理编辑器监听和 Pi 会话。 */
   dispose() {
     this.editorListener.dispose();
+    this.languageListener.dispose();
     this.changePreview.dispose();
     this.binding?.dispose();
     this.session.dispose();

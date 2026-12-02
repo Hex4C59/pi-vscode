@@ -1,10 +1,10 @@
 // 权限桌面用例：通过真实 Pi 检查批准前无副作用、三种模式和会话接续。
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect } from "vitest";
-import { editedText, originalText } from "../fixtures/fake-model-server";
+
 import { until } from "./cdp";
-import { scenario } from "./scenario";
+import { approvalScenario, scenario } from "./scenario";
 import type { workbench } from "./workbench";
 
 type Ui = ReturnType<typeof workbench>;
@@ -53,24 +53,14 @@ async function settled(ui: Ui, result: "done" | "error" = "done") {
   );
 }
 
-async function mode(ui: Ui, value: string, sessionId: string) {
-  await ui.click("#permission-mode");
-  await ui.click(`[role="menuitemradio"][data-mode="${value}"]`);
-  await until("新权限已生效，仍是原会话", () =>
-    ui.view(
-      `d.querySelector('#permission-applied')?.dataset.mode === ${JSON.stringify(value)} && d.querySelector('#session')?.dataset.sessionId === ${JSON.stringify(sessionId)} && !d.querySelector('#permission-mode')?.disabled`,
-    ),
-  );
-}
-
-scenario(
+approvalScenario(
   "E2E-26",
   "确认模式下拒绝、批准与停止 Shell 和第三方工具，嵌套调用再次确认",
   async ({ ui, desktop, step }) => {
     const commandFile = join(desktop.workspace, "command-result.txt");
     const extensionFile = join(desktop.workspace, "extension-result.txt");
     await step("默认确认模式，拒绝命令不产生副作用", async () => {
-      expect(await ui.view(`d.querySelector('#permission-applied')?.dataset.mode`)).toBe("confirm");
+      expect(await ui.view(`d.querySelector('#permission-mode')?.textContent.trim()`)).toBe("ask");
       await send(ui, "E2E 权限 bash 拒绝");
       await approval(ui, "bash");
       await expect(stat(commandFile)).rejects.toMatchObject({ code: "ENOENT" });
@@ -147,72 +137,62 @@ scenario(
 
 scenario(
   "E2E-27",
-  "只读阻止改动，自动执行不弹审批，切换和重载保留会话与选择",
-  async ({ ui, desktop, step, directory, artifacts }) => {
-    const id = await ui.view<string>(`d.querySelector('#session')?.dataset.sessionId`);
-    await step("权限菜单标出当前模式，方向键浏览后可取消", async () => {
-      await ui.click("#permission-mode");
-      await until("确认项获得焦点", () =>
-        ui.view(`d.activeElement.matches('[role="menuitemradio"][aria-checked="true"]')`),
-      );
-      artifacts.push(
-        await desktop.screenshot(directory, "permission-menu.png", await ui.sidebarBounds()),
-      );
-      await ui.arrowDown();
-      expect(await ui.view(`d.activeElement.dataset.mode`)).toBe("auto");
-      await ui.escape();
-      expect(await ui.view(`d.activeElement.id`)).toBe("permission-mode");
-      expect(await ui.view(`d.querySelector('#permission-applied').dataset.mode`)).toBe("confirm");
-    });
-    await step("空会话切换仍保留身份，只读工具正常读取", async () => {
-      await mode(ui, "read_only", id);
-      await send(ui, "E2E 权限 read");
-      await settled(ui);
-    });
-    await step("只读阻止 edit、bash 和第三方工具", async () => {
-      for (const prompt of ["E2E 修改文件", "E2E 权限 bash", "E2E 权限 extension"]) {
-        await send(ui, prompt);
-        await settled(ui, "error");
-      }
-      expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
-        `${originalText}\n`,
-      );
-      await expect(stat(join(desktop.workspace, "command-result.txt"))).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-      await expect(stat(join(desktop.workspace, "extension-result.txt"))).rejects.toMatchObject({
-        code: "ENOENT",
-      });
-    });
-    await step("自动执行文件、Shell 与扩展工具", async () => {
-      await mode(ui, "auto", id);
-      for (const prompt of ["E2E 修改文件", "E2E 权限 bash", "E2E 权限 extension"]) {
-        await send(ui, prompt);
-        await settled(ui);
-      }
-      expect(await readFile(join(desktop.workspace, "fixture.txt"), "utf8")).toBe(
-        `${editedText}\n`,
-      );
-      expect(await readFile(join(desktop.workspace, "command-result.txt"), "utf8")).toBe(
-        "command executed",
-      );
-      expect(await readFile(join(desktop.workspace, "extension-result.txt"), "utf8")).toBe(
-        "extension executed\n",
-      );
-    });
-    await step("重载仍用自动模式，历史与会话身份保留，再切回确认", async () => {
-      await ui.reloadWindow();
-      await ui.attachSidebar();
-      await until("恢复模式和原会话", () =>
-        ui.view(
-          `d.querySelector('#permission-applied')?.dataset.mode === 'auto' && d.querySelector('#session')?.dataset.sessionId === ${JSON.stringify(id)}`,
-        ),
-      );
-      expect(await ui.view(`d.querySelector('#entries')?.textContent`)).toContain(
-        "E2E 权限 extension",
-      );
-      await mode(ui, "confirm", id);
-    });
+  "使用 Pi 插件的真实候选并保留草稿",
+  async ({ ui, desktop, artifacts, directory }) => {
+    const real = Boolean(process.env.PI_E2E_PERMISSIONS_PACKAGE);
+    const expected = real ? "learner" : "review-next";
+    const draft = "等待权限选择的草稿";
+    const id = (await ui.session()).id;
+    await ui.replaceDraft(draft);
+    await ui.resizeSidebar(400);
+    await ui.click("#permission-mode");
+    await until("Pi 返回权限候选", () =>
+      ui.view(`!!d.querySelector('#permission-menu:popover-open button[data-mode="${expected}"]')`),
+    );
+    expect(
+      await ui.view(`d.querySelector('#permission-menu [aria-checked="true"]')?.dataset.mode`),
+    ).toBe("ask");
+    expect(
+      await ui.view(
+        `(() => { const box=d.querySelector("#permission-menu").getBoundingClientRect(); return box.left>=0 && box.top>=0 && box.right<=d.defaultView.innerWidth && box.bottom<=d.querySelector("#permission-mode").getBoundingClientRect().top; })()`,
+      ),
+    ).toBe(true);
+    artifacts.push(
+      await desktop.screenshot(directory, "permission-options.png", await ui.sidebarBounds()),
+    );
+    await ui.arrowDown();
+    await ui.escape();
+    await until("Pi 已取消选择并恢复入口", () =>
+      ui.view(
+        "!d.querySelector('#permission-menu') && !!d.querySelector('#permission-mode:enabled')",
+      ),
+    );
+    await ui.click("#permission-mode");
+    await ui.click(`#permission-menu button[data-mode="${expected}"]`);
+    await until("Pi 确认当前权限", () =>
+      ui.view(
+        `d.querySelector('#permission-mode')?.textContent.trim()===${JSON.stringify(expected)}`,
+      ),
+    );
+    expect((await ui.session()).id).toBe(id);
+    expect(await ui.view("d.querySelector('#prompt').value")).toBe(draft);
   },
-  options,
+  {
+    desktop: () => ({
+      prepare: async ({ agentDir }) => {
+        const file = join(agentDir, "settings.json");
+        const settings = JSON.parse(await readFile(file, "utf8"));
+        const pkg = process.env.PI_E2E_PERMISSIONS_PACKAGE;
+        await writeFile(
+          file,
+          JSON.stringify({
+            ...settings,
+            ...(pkg
+              ? { packages: [pkg] }
+              : { extensions: [resolve("tests/fixtures/permissionsCommand.ts")] }),
+          }),
+        );
+      },
+    }),
+  },
 );

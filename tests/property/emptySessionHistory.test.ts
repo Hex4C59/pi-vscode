@@ -47,6 +47,8 @@ test("NEW-EMPTY-P02 初始设置允许复用，分支记录和核对期间的进
               isStreaming: false,
               isCompacting: false,
             };
+          } else if (type === "get_commands") {
+            data = { commands: [] };
           } else if (type === "get_entries") {
             if (checking && duringRead === "断开") {
               rpc.close();

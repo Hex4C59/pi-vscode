@@ -1,6 +1,6 @@
 // 真实 Pi 权限接续测试：覆盖空会话设置与落盘后的会话恢复。
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -9,7 +9,7 @@ import { createPiLauncher } from "../../src/host/pi/piLauncher";
 import { ChatSession } from "../../src/session/chatSession";
 import { startFakeModel } from "../fixtures/fake-model-server";
 
-async function withSession(run: (session: ChatSession) => Promise<void>) {
+async function withSession(run: (session: ChatSession, agentDir: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "pi-permission-resume-"));
   const cwd = join(root, "workspace");
   const agentDir = join(root, "agent");
@@ -41,8 +41,8 @@ async function withSession(run: (session: ChatSession) => Promise<void>) {
   const session = new ChatSession({
     workspace: { name: "fixture", path: cwd },
     initialTarget: { kind: "continue" },
-    openPort: (target, mode) => {
-      const launch = launcher("rpc", target, mode);
+    openPort: (target) => {
+      const launch = launcher("rpc", target);
       return createPiAgent({ ...launch, env: { ...launch.env, PI_CODING_AGENT_DIR: agentDir } });
     },
     remember: () => {},
@@ -51,7 +51,7 @@ async function withSession(run: (session: ChatSession) => Promise<void>) {
   try {
     await session.connect();
     expect(session.getSnapshot().status.phase).toBe("idle");
-    await run(session);
+    await run(session, agentDir);
   } finally {
     session.dispose();
     await session.waitForExit();
@@ -60,56 +60,37 @@ async function withSession(run: (session: ChatSession) => Promise<void>) {
   }
 }
 
-test("PERMISSION-07 空会话切换权限保留模型与推理档位", async () => {
-  await withSession(async (session) => {
-    const id = session.getSnapshot().status.session?.id;
-    await session.setModel({ provider: "fixture", id: "reasoning" });
-    await session.setThinkingLevel("high");
-    await session.setPermissionMode("read_only");
-    expect(session.getSnapshot().status).toMatchObject({
-      phase: "idle",
-      session: { id },
-      model: { provider: "fixture", id: "reasoning" },
-      thinkingLevel: "high",
-      permissions: { selected: "read_only", applied: "read_only" },
-    });
-  });
-}, 30000);
-
-test("NEW-EMPTY-03 使用空会话和独立新建都通过 Pi 确认的工具权限", async () => {
-  await withSession(async (session) => {
-    await session.setPermissionMode("read_only");
-    const before = session.getSnapshot().status;
-    await session.newSession(true);
-    expect(session.getSnapshot().status).toMatchObject({
-      session: before.session,
-      permissions: before.permissions,
-      model: before.model,
-    });
-    await session.newSession();
-    const after = session.getSnapshot().status;
-    expect(after.session?.id).not.toBe(before.session?.id);
-    expect(after).toMatchObject({
-      phase: "idle",
-      permissions: { selected: "read_only", applied: "read_only" },
-    });
-  });
-}, 30000);
-
-test("PERMISSION-08 会话落盘后切换权限仍保留历史和身份", async () => {
-  await withSession(async (session) => {
-    const id = session.getSnapshot().status.session?.id;
-    await session.setPermissionMode("read_only");
-    await session.submitPrompt("E2E 权限 read");
-    await expect.poll(() => session.getSnapshot().status.phase).toBe("idle");
-    await session.setPermissionMode("auto");
-    expect(session.getSnapshot().status).toMatchObject({
-      phase: "idle",
-      session: { id },
-      permissions: { selected: "auto", applied: "auto" },
-    });
-    expect(session.getSnapshot().entries).toContainEqual(
-      expect.objectContaining({ kind: "user", text: "E2E 权限 read" }),
-    );
+test("PERMISSION-07 加载、选择、取消和卸载真实 Pi 命令", async () => {
+  await withSession(async (session, agentDir) => {
+    const start = session.getSnapshot();
+    expect(start.status.hasPermissionsCommand).toBeFalsy();
+    const dir = join(agentDir, "extensions");
+    const plugin = join(dir, "permissions.ts");
+    await mkdir(dir, { recursive: true });
+    await copyFile("tests/fixtures/permissionsCommand.ts", plugin);
+    expect(await session.applyPlugins()).toContain("permissions");
+    const status = () => session.getSnapshot().status;
+    expect(status().hasPermissionsCommand).toBe(true);
+    for (const answer of [null, "review-next"]) {
+      const pending = session.openPermissions();
+      await expect.poll(() => status().dialog?.method).toBe("select");
+      const dialog = status().dialog!;
+      expect(dialog).toMatchObject({
+        presentation: "permissions",
+        options: ["ask", "review-next"],
+      });
+      session.answerDialog(dialog.id, answer);
+      await pending;
+      expect(status().pluginDisplay?.statuses).toContainEqual({
+        key: "permissions",
+        text: "Permissions: " + (answer ?? "ask"),
+      });
+      expect(status().session?.id).toBe(start.status.session?.id);
+      expect(session.getSnapshot().entries).toEqual(start.entries);
+    }
+    await rm(plugin);
+    await session.applyPlugins();
+    expect(status().hasPermissionsCommand).toBe(false);
+    expect(status().pluginDisplay?.statuses ?? []).toEqual([]);
   });
 }, 30000);

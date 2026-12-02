@@ -1,4 +1,5 @@
 // 页面桥接：把页面动作转给会话，快照与私有回执只送回发起绑定。
+import { t, type MessageKey } from "../../shared/i18n";
 import {
   type HostToWebview,
   type SidebarModel,
@@ -18,7 +19,7 @@ import type { DiagnosticSnapshot } from "./diagnostics";
 import type { SelectionLocation, SelectionSnapshot } from "./selection";
 
 // 命令列表里只写来源，不把 Pi 的 scope 原词直接漏到界面上。
-const commandScopeText: Record<AgentCommand["sourceInfo"]["scope"], string> = {
+const commandScopeText: Record<AgentCommand["sourceInfo"]["scope"], MessageKey> = {
   user: "用户",
   project: "项目",
   temporary: "临时",
@@ -82,6 +83,8 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
 
       const dispatch = (message: WebviewToHost) => {
         switch (message.type) {
+          case "set_interface_language":
+            return;
           case "ready":
             if (ready) {
               // React 严格模式会重建通道；重复 ready 补一份当前快照即可。
@@ -124,7 +127,7 @@ export function createChatBridge(dependencies: ChatBridgeDependencies) {
             void dependencies.pickCommand();
             return;
           // 候选和工作台入口由宿主绑定处理。
-          case "set_permission_mode":
+          case "open_permissions":
           case "search_files":
           case "search_commands":
           case "stop":
@@ -291,7 +294,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
       const attachSelection = () => {
         const snapshot = dependencies.readSelection();
         if (!attachments || !snapshot) {
-          dependencies.showInformationMessage("请在 Pi 使用的工作区文件夹中选中一段代码。");
+          dependencies.showInformationMessage(t("请在 Pi 使用的工作区文件夹中选中一段代码。"));
           return;
         }
         void attachments.addSelection(snapshot).then((reference) => {
@@ -307,12 +310,12 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         const reply = { type: "diagnostic_settled", requestId, scopeId } as const;
         if (pendingDiagnostic) {
           if (pendingDiagnostic !== requestId)
-            send({ ...reply, error: "请等待当前诊断选择完成。" });
+            send({ ...reply, error: t("请等待当前诊断选择完成。") });
           return;
         }
         pendingDiagnostic = requestId;
         try {
-          if (!attachments) throw new Error("请先打开 Pi 使用的工作区文件夹。");
+          if (!attachments) throw new Error(t("请先打开 Pi 使用的工作区文件夹。"));
           const snapshot = await dependencies.pickDiagnostic();
           if (!alive) return;
           if (!snapshot) {
@@ -341,7 +344,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
         if (!attachments || message.scopeId !== scopeId || !isRequestId(requestId)) return;
         const reply = { type: "paste_image_result", requestId, scopeId } as const;
         if (!(bytes instanceof ArrayBuffer)) {
-          send({ ...reply, ok: false, error: "无法读取剪贴板截图，请重新粘贴。" });
+          send({ ...reply, ok: false, error: t("无法读取剪贴板截图，请重新粘贴。") });
           return;
         }
         try {
@@ -387,12 +390,12 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             type: "prompt_result",
             requestId,
             accepted: false,
-            error: "请等待当前诊断选择完成。",
+            error: t("请等待当前诊断选择完成。"),
           });
           return;
         }
         if (!Array.isArray(referenceIds) || !referenceIds.every(isRequestId)) {
-          send({ type: "prompt_result", requestId, accepted: false, error: "引用无效。" });
+          send({ type: "prompt_result", requestId, accepted: false, error: t("引用无效。") });
           return;
         }
         if (referenceIds.length > maxReferences) {
@@ -400,13 +403,13 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             type: "prompt_result",
             requestId,
             accepted: false,
-            error: `一次最多添加 ${maxReferences} 项引用。`,
+            error: t("一次最多添加 {0} 项引用。", maxReferences),
           });
           return;
         }
         const prepare = referenceIds.length
           ? async () => {
-              if (!attachments) throw new Error("请先打开 Pi 使用的工作区文件夹。");
+              if (!attachments) throw new Error(t("请先打开 Pi 使用的工作区文件夹。"));
               const prepared = await attachments.preparePrompt(text, referenceIds);
               // 页面已销毁时，原页面无法再看到这次提交的接受结果。
               return alive ? prepared : undefined;
@@ -441,7 +444,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             if (!controller.signal.aborted) send({ ...reply, items });
           },
           () => {
-            if (!controller.signal.aborted) send({ ...reply, error: "无法搜索工作区文件。" });
+            if (!controller.signal.aborted) send({ ...reply, error: t("无法搜索工作区文件。") });
           },
         );
       };
@@ -473,19 +476,21 @@ export function createChatHost(dependencies: ChatHostDependencies) {
               .map(({ name, description, sourceInfo }) => ({
                 name,
                 description,
-                scope: commandScopeText[sourceInfo.scope],
+                scope: t(commandScopeText[sourceInfo.scope]),
               }));
             send({ ...reply, items });
           },
           () => {
             if (alive && sessionId === originSession())
-              send({ ...reply, error: "无法读取 Pi 命令。" });
+              send({ ...reply, error: t("无法读取 Pi 命令。") });
           },
         );
       };
 
       const dispatch = (message: WebviewToHost) => {
         switch (message.type) {
+          case "set_interface_language":
+            return;
           case "ready":
             send({ type: "snapshot", ...session.getSnapshot() });
             send({ type: "reference_scope", scopeId });
@@ -511,14 +516,8 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             if (!isRequestId(message.requestId) || !isModel(message.model)) return;
             settings(message.requestId, () => session.setModel(message.model));
             return;
-          case "set_permission_mode":
-            if (
-              message.mode !== "read_only" &&
-              message.mode !== "confirm" &&
-              message.mode !== "auto"
-            )
-              return;
-            void session.setPermissionMode(message.mode).catch(showError);
+          case "open_permissions":
+            void session.openPermissions().catch(showError);
             return;
           case "set_thinking_level":
             if (!isRequestId(message.requestId) || typeof message.level !== "string") return;
@@ -576,7 +575,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
             if (preview) {
               void dependencies.openWritePreview(message.id, preview).catch((error: unknown) => {
                 if (alive)
-                  dependencies.showInformationMessage(`无法打开写入预览：${String(error)}`);
+                  dependencies.showInformationMessage(t("无法打开写入预览：{0}", String(error)));
               });
             }
             return;
@@ -608,7 +607,7 @@ export function createChatHost(dependencies: ChatHostDependencies) {
           case "open_workspace_file":
             if (typeof message.path !== "string") return;
             if (!attachments) {
-              dependencies.showInformationMessage("请先打开一个工作区文件夹。");
+              dependencies.showInformationMessage(t("请先打开一个工作区文件夹。"));
               return;
             }
             void attachments
@@ -617,7 +616,8 @@ export function createChatHost(dependencies: ChatHostDependencies) {
                 if (alive) return dependencies.openFile(location);
               })
               .catch((error: unknown) => {
-                if (alive) dependencies.showInformationMessage(`无法打开文件：${String(error)}`);
+                if (alive)
+                  dependencies.showInformationMessage(t("无法打开文件：{0}", String(error)));
               });
             return;
           case "open_reference":
@@ -639,11 +639,11 @@ export function createChatHost(dependencies: ChatHostDependencies) {
               const items = commands.map((command) => ({
                 label: command.name,
                 description: command.description,
-                detail: commandScopeText[command.sourceInfo.scope],
+                detail: t(commandScopeText[command.sourceInfo.scope]),
                 command,
               }));
               const chosen = await dependencies.showQuickPick(items, {
-                placeHolder: "选择 Pi 的扩展命令",
+                placeHolder: t("选择 Pi 的扩展命令"),
                 matchOnDescription: true,
               });
               return chosen?.command as AgentCommand | undefined;
@@ -652,17 +652,17 @@ export function createChatHost(dependencies: ChatHostDependencies) {
           case "pick_session":
             void session.pickSession(async (sessions) => {
               if (!sessions.length) {
-                dependencies.showInformationMessage("还没有可恢复的 Pi 会话。");
+                dependencies.showInformationMessage(t("还没有可恢复的 Pi 会话。"));
                 return undefined;
               }
               const items = sessions.map((item) => ({
-                label: item.name || item.firstMessage || "未命名会话",
+                label: item.name || item.firstMessage || t("未命名会话"),
                 description: item.name ? item.firstMessage : undefined,
                 detail: `${item.id} · ${new Date(item.modified).toLocaleString()}`,
                 session: item,
               }));
               const chosen = await dependencies.showQuickPick(items, {
-                placeHolder: "选择 Pi 会话",
+                placeHolder: t("选择 Pi 会话"),
                 matchOnDescription: true,
               });
               return chosen?.session as SessionSummary | undefined;

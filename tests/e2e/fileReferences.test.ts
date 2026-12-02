@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 import { editedText, originalText } from "../fixtures/fake-model-server";
 import { until } from "./cdp";
-import { scenario } from "./scenario";
+import { approvalScenario, scenario } from "./scenario";
 import type { workbench } from "./workbench";
 
 type Ui = ReturnType<typeof workbench>;
@@ -34,7 +34,7 @@ async function expectDraft(ui: Ui, draft: string, references: string[]) {
   });
 }
 
-scenario(
+approvalScenario(
   "E2E-17",
   "句中选择文本引用，发送后审阅并批准文件编辑",
   async ({ ui, desktop, directory, artifacts, step }) => {

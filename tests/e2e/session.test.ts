@@ -7,7 +7,7 @@ import { cancelSwitchLog, cancelSwitchMarker } from "../fixtures/session-core/ca
 import { switchCommand } from "../fixtures/session-core/switchSession";
 import { until } from "./cdp";
 import { listPiSessions, sessionFiles } from "./piSessions";
-import { scenario } from "./scenario";
+import { approvalScenario, scenario } from "./scenario";
 
 type Ui = Parameters<Parameters<typeof scenario>[2]>[0]["ui"];
 
@@ -195,12 +195,12 @@ scenario("E2E-11", "原会话文件缺失时接续最近会话并给出说明", 
 
 scenario(
   "E2E-05",
-  "新窗口的欢迎页可试写草稿和恢复旧会话",
+  "新窗口的欢迎页只保留图标标题，从顶栏恢复旧会话",
   async ({ ui, desktop, directory, artifacts, step }) => {
     let firstId = "";
     let firstPath = "";
 
-    await step("宽栏和窄栏中的欢迎页居中，试写只填入草稿", async () => {
+    await step("宽栏和窄栏中的欢迎页居中，且没有历史和示例按钮", async () => {
       for (const width of [280, 540]) {
         await ui.resizeSidebar(width);
         const offset = await ui.view<number>(`(() => {
@@ -209,18 +209,18 @@ scenario(
         return Math.abs(mark.left + mark.width / 2 - log.left - log.width / 2);
       })()`);
         expect(offset, `欢迎图标距 ${width}px 记录区中线`).toBeLessThanOrEqual(1);
+        expect(await ui.view(`d.querySelector('#empty')?.innerText.trim()`)).toBe(
+          "你想在这个项目里做什么？",
+        );
         expect(
-          await ui.view("d.querySelector('#welcome-history:enabled')?.checkVisibility()"),
+          await ui.view(
+            `d.querySelector('#welcome-history') === null && d.querySelector('#welcome-example') === null`,
+          ),
         ).toBe(true);
         artifacts.push(
           await desktop.screenshot(directory, `welcome-${width}.png`, await ui.sidebarBounds()),
         );
       }
-      await ui.click("#welcome-example");
-      expect(await ui.view("d.activeElement.id")).toBe("prompt");
-      expect(await ui.view<string>("d.querySelector('#prompt').value")).toContain("请检查当前文件");
-      expect(await ui.view("d.querySelector('#entries').childElementCount")).toBe(0);
-      await ui.replaceDraft("");
     });
 
     await step("在会话 A 留下记录并新建空会话", async () => {
@@ -241,8 +241,11 @@ scenario(
       });
     });
 
-    await step("从欢迎页选回会话 A 并继续写入", async () => {
-      await ui.click("#welcome-history");
+    await step("从顶栏会话按钮选回会话 A 并继续写入", async () => {
+      await until("顶栏会话按钮可用", () =>
+        ui.view("d.querySelector('#session:enabled')?.checkVisibility()"),
+      );
+      await ui.click("#session");
       await until("会话选择器打开", ui.quickPickOpen);
       const items = await ui.quickPickItems();
       expect(
@@ -392,7 +395,7 @@ scenario(
   },
 );
 
-scenario(
+approvalScenario(
   "E2E-35",
   "新建等待期间可写草稿和返回，确认后底部控件可操作",
   async ({ ui, desktop, directory, artifacts, step }) => {
@@ -451,7 +454,6 @@ scenario(
         for (const [button, panel] of [
           ["context-toggle", "context-options"],
           ["model-effort-trigger", "model-popover"],
-          ["permission-mode", "permission-menu"],
         ]) {
           await ui.click(`#${button}`);
           await until(`${button} 打开`, () =>
@@ -462,6 +464,11 @@ scenario(
             ui.view(`!d.querySelector('#${panel}').matches(':popover-open')`),
           );
         }
+        await ui.click("#permission-mode");
+        await until("权限菜单打开", () =>
+          ui.view("!!d.querySelector('#permission-menu:popover-open')"),
+        );
+        await ui.escape();
         expect(await ui.view("d.querySelector('#prompt').value")).toBe(draft);
         await ui.click("#send");
         await until("新会话收到测试模型的回复", () =>

@@ -1,8 +1,5 @@
 // 会话连接契约：用普通数据描述操作和事件，由宿主接入 Pi。
 
-/** 每条受管连接固定使用一种工具权限。 */
-export type ToolPermissionMode = "read_only" | "confirm" | "auto";
-
 /** 提供方和模型 ID 共同标识一个模型。 */
 export interface AgentModel {
   provider: string;
@@ -11,8 +8,6 @@ export interface AgentModel {
 
 /** 会话握手和状态更新时可用的模型信息。 */
 export interface AgentState {
-  /** 权限扩展报告的实际模式。 */
-  permissionMode?: ToolPermissionMode;
   model?: AgentModel;
   /** 当前模型是否接受图片输入，由 Pi 确认。 */
   supportsImages?: boolean;

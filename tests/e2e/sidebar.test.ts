@@ -44,9 +44,9 @@ import {
   type StartupRecord,
 } from "../fixtures/pi-extension-rpc/startup";
 import { until } from "./cdp";
-import { scenario, type ScenarioOptions } from "./scenario";
+import { approvalScenario, scenario, type ScenarioOptions } from "./scenario";
 
-scenario(
+approvalScenario(
   "E2E-01",
   "在辅助侧栏发送选区并修改文件",
   async ({ ui, desktop, step, directory, artifacts }) => {

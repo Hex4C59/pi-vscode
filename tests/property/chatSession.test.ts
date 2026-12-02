@@ -235,11 +235,11 @@ test("T012 普通轮次结束后才可再发送，停止只写入仍有效的连
         expect(port.commands()).toEqual(["get_state"]);
         port.resolveState();
         await starting;
-        expect(port.commands()).toEqual(["get_state", "get_entries"]);
+        expect(port.commands()).toEqual(["get_state", "get_entries", "get_commands"]);
         expectPhase("idle", "握手完成");
 
         const prompting = send(`问题 ${text}`);
-        const initialCommands = ["get_state", "get_entries", "prompt"];
+        const initialCommands = ["get_state", "get_entries", "get_commands", "prompt"];
         expect(port.commands()).toEqual(initialCommands);
         type Checkpoint = [name: string, deliver: () => void | Promise<void>];
         const steps: Checkpoint[] = [

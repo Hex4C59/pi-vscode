@@ -1,4 +1,5 @@
 // 会话：把一次 Pi 连接、会话身份、轮次和侧栏记录整理在一起。
+import { t } from "../shared/i18n";
 import type {
   AgentCommand,
   AgentConnection,
@@ -11,7 +12,6 @@ import type {
   AgentWritePreview,
   PreparedPrompt,
   PromptDisposition,
-  ToolPermissionMode,
 } from "./agentPort";
 import type { PluginDisplay } from "../contracts/sidebar";
 import type { SessionHistory, SessionSummary, SessionTarget } from "./sessionHistory";
@@ -23,7 +23,7 @@ type ToolApproval = Extract<AgentUiRequest, { method: "tool_approval" }>;
 export type SessionDialog = { id: string; title: string } & (
   | ({ method: "write_approval" } & Pick<AgentWritePreview, "tool" | "path" | "refreshed">)
   | { method: "tool_approval"; tool: string; input: string }
-  | { method: "select"; options: string[] }
+  | { method: "select"; presentation?: "permissions"; options: string[] }
   | { method: "confirm"; message: string }
   | { method: "input"; placeholder?: string }
   | { method: "editor"; prefill?: string }
@@ -53,7 +53,7 @@ export interface SessionStatus {
   workspace?: string;
   model?: { provider: string; id: string };
   thinkingLevel?: string;
-  permissions: { selected: ToolPermissionMode; applied?: ToolPermissionMode };
+  hasPermissionsCommand?: boolean;
   session?: { id: string; name?: string };
   message?: string;
   dialog?: SessionDialog;
@@ -94,9 +94,7 @@ export interface ChatSessionOptions {
   workspace?: { name: string; path: string };
   history?: SessionHistory;
   initialTarget: SessionTarget;
-  openPort?: (target: SessionTarget, permissionMode: ToolPermissionMode) => AgentPort;
-  initialPermissionMode?: ToolPermissionMode;
-  rememberPermissionMode?: (mode: ToolPermissionMode) => void;
+  openPort?: (target: SessionTarget) => AgentPort;
   remember: (target: SessionTarget) => void;
   /** 判断文件是否已经落盘；没有实现时按文件目标处理。 */
   fileExists?: (path: string) => boolean;
@@ -112,6 +110,8 @@ export class ChatSession {
   private nextCreationId = 0;
   private pendingCreation?: { id: number; target: SessionTarget };
   private pluginRevision = 0;
+  private permissionsRequest?: AgentConnection;
+  private extensionCatalog?: Promise<AgentCommand[]>;
   private readonly pluginStatuses = new Map<string, string>();
   private readonly pluginWidgets = new Map<string, PluginDisplay["widgets"][number]>();
   private readonly transcript = new Transcript();
@@ -135,9 +135,8 @@ export class ChatSession {
     this.target = options.initialTarget;
     this.status = {
       phase: "offline",
-      permissions: { selected: options.initialPermissionMode ?? "confirm" },
       workspace: options.workspace?.name,
-      message: options.workspace ? "尚未连接 Pi" : "请先打开一个工作区文件夹。",
+      message: options.workspace ? t("尚未连接 Pi") : t("请先打开一个工作区文件夹。"),
       actions: {
         canPrompt: false,
         canStop: false,
@@ -178,7 +177,7 @@ export class ChatSession {
     if (this.exitPending) await this.exiting;
     if (revision !== this.connectionRevision) return;
     const requested = this.target;
-    const port = openPort(this.target, this.status.permissions.selected);
+    const port = openPort(this.target);
     const connection = port.open((event) => {
       if (this.connection === connection) this.onEvent(connection, event);
     });
@@ -208,9 +207,20 @@ export class ChatSession {
       this.applyState(state);
       this.transcript.replace(history);
       if (requested.kind === "file" && requested.path !== state.sessionFile)
-        this.transcript.append("notice", "原会话文件不可用，已接续 Pi 最近的可读会话。");
+        this.transcript.append("notice", t("原会话文件不可用，已接续 Pi 最近的可读会话。"));
       this.status.phase = this.activeRun ? "running" : "idle";
       this.status.message = undefined;
+      this.extensionCatalog = this.listExtensionCommands(connection);
+      void this.extensionCatalog.then(
+        (commands) => {
+          if (this.connection !== connection) return;
+          this.status.hasPermissionsCommand = commands.some(({ name }) => name === "permissions");
+          this.publishStatus();
+        },
+        () => {
+          /* 命令目录不可用时仍可继续聊天。 */
+        },
+      );
       this.publishSnapshot();
     } catch (error) {
       this.disconnect(connection, String(error));
@@ -242,7 +252,7 @@ export class ChatSession {
           (mode === "prompt" ? !this.activeRun : this.status.phase === "running")
         ) {
           if (next?.images?.length && !this.supportsImages)
-            throw new Error("当前模型不支持图片，请切换模型或移除图片。");
+            throw new Error(t("当前模型不支持图片，请切换模型或移除图片。"));
           prepared = next;
         }
       } finally {
@@ -255,7 +265,10 @@ export class ChatSession {
     }
     if (mode === "prompt") this.setPhase("running");
     const { text: message, images } = prompt;
-    const entry = this.transcript.append("user", images?.length ? `${message}\n[图片]` : message);
+    const entry = this.transcript.append(
+      "user",
+      images?.length ? t("{0}\n[图片]", message) : message,
+    );
     const submission = { id: entry.id, mode, text: message };
     this.submittedUsers.add(submission);
     this.submittingUser = submission;
@@ -265,7 +278,9 @@ export class ChatSession {
     this.acceptingPrompt = gate.promise;
     const acceptance =
       mode === "prompt"
-        ? connection.submitPrompt(message, images)
+        ? message.trim() === "/permissions" && !images?.length && this.status.hasPermissionsCommand
+          ? this.requestPermissions(connection)
+          : connection.submitPrompt(message, images)
         : mode === "steer"
           ? connection.steer(message, images)
           : connection.followUp(message, images);
@@ -329,7 +344,7 @@ export class ChatSession {
       if (this.connection !== connection) return;
       this.clearSubmittedUsers();
       for (const entry of this.transcript.finishRun(true)) this.emitEntry(entry);
-      this.emitEntry(this.transcript.append("notice", "已停止。"));
+      this.emitEntry(this.transcript.append("notice", t("已停止。")));
       this.refreshTarget();
       this.setPhase("idle");
     } catch (error) {
@@ -374,7 +389,7 @@ export class ChatSession {
         const { cancelled } = await connection.newSession();
         if (!cancelled && this.connection === connection) await this.syncSession(connection);
       } catch (error) {
-        this.disconnect(connection, `未能确认新会话。请重新连接 Pi。${String(error)}`);
+        this.disconnect(connection, t("未能确认新会话。请重新连接 Pi。{0}", String(error)));
       } finally {
         if (this.pendingCreation === creation) this.pendingCreation = undefined;
       }
@@ -385,7 +400,7 @@ export class ChatSession {
   async returnToSession(creationId: number) {
     const creation = this.pendingCreation;
     if (!creation || creation.id !== creationId) return;
-    this.restartWithMode(this.status.permissions.selected);
+    this.restart();
     this.target = creation.target;
     this.options.remember(this.target);
     await this.connect();
@@ -434,7 +449,9 @@ export class ChatSession {
         this.emitEntry(
           this.transcript.append(
             "notice",
-            "Pi 没有可用模型。请在终端运行 pi 并用 /login 登录，或给 VS Code 的进程配置模型 API 密钥，然后重新载入窗口。",
+            t(
+              "Pi 没有可用模型。请在终端运行 pi 并用 /login 登录，或给 VS Code 的进程配置模型 API 密钥，然后重新载入窗口。",
+            ),
           ),
         );
         return;
@@ -449,7 +466,7 @@ export class ChatSession {
   async readSettings(): Promise<SessionSettings> {
     return this.settingsOperation(async (connection) => {
       const state = await connection.getState();
-      if (this.connection !== connection) throw new Error("连接已切换");
+      if (this.connection !== connection) throw new Error(t("连接已切换"));
       this.applyState(state);
       this.publishStatus();
       return this.candidates(connection, state);
@@ -461,11 +478,11 @@ export class ChatSession {
     return this.settingsOperation(async (connection) => {
       const models = await connection.listModels();
       if (!models.some((item) => item.provider === model.provider && item.id === model.id))
-        throw new Error(`Pi 没有提供模型 ${model.provider}/${model.id}。`);
+        throw new Error(t("Pi 没有提供模型 {0}/{1}。", model.provider, model.id));
       await connection.setModel(model);
-      if (this.connection !== connection) throw new Error("连接已切换");
+      if (this.connection !== connection) throw new Error(t("连接已切换"));
       const state = await connection.getState();
-      if (this.connection !== connection) throw new Error("连接已切换");
+      if (this.connection !== connection) throw new Error(t("连接已切换"));
       this.applyState(state);
       this.publishStatus();
       return this.candidates(connection, state);
@@ -477,25 +494,34 @@ export class ChatSession {
     return this.settingsOperation(async (connection) => {
       // 先校验当前模型的候选，未知档位不写 Pi。
       const levels = await connection.listThinkingLevels();
-      if (this.connection !== connection) throw new Error("连接已切换");
-      if (!levels.includes(level)) throw new Error(`Pi 没有提供推理档位 ${level}。`);
+      if (this.connection !== connection) throw new Error(t("连接已切换"));
+      if (!levels.includes(level)) throw new Error(t("Pi 没有提供推理档位 {0}。", level));
       await connection.setThinkingLevel(level);
-      if (this.connection !== connection) throw new Error("连接已切换");
+      if (this.connection !== connection) throw new Error(t("连接已切换"));
       const confirmed = await connection.getState();
-      if (this.connection !== connection) throw new Error("连接已切换");
+      if (this.connection !== connection) throw new Error(t("连接已切换"));
       this.applyState(confirmed);
       this.publishStatus();
       return this.candidates(connection, confirmed);
     });
   }
 
-  /** 空闲时换用新权限，等旧进程退出后接续原会话。 */
-  async setPermissionMode(mode: ToolPermissionMode) {
-    if (!this.connection || !this.currentStatus().actions.canChangeSettings) return;
-    if (this.status.permissions.selected === mode) return;
-    this.restartWithMode(mode);
-    this.options.rememberPermissionMode?.(mode);
-    await this.connect();
+  /** 在当前 Pi 会话打开插件菜单，收到的选择请求沿用普通 Pi 对话框。 */
+  async openPermissions() {
+    if (!this.status.hasPermissionsCommand || !this.currentStatus().actions.canChangeSettings)
+      return;
+    await this.whileIdle(async (connection) => {
+      await this.requestPermissions(connection);
+    });
+  }
+
+  private async requestPermissions(connection: AgentConnection) {
+    this.permissionsRequest = connection;
+    try {
+      return await connection.submitPrompt("/permissions");
+    } finally {
+      if (this.permissionsRequest === connection) this.permissionsRequest = undefined;
+    }
   }
 
   /** 包管理成功后，提醒当前窗口重新加载。 */
@@ -508,26 +534,25 @@ export class ChatSession {
   /** 空闲时接续当前会话，返回新进程实际发现的扩展命令。 */
   async applyPlugins() {
     if (!this.currentStatus().actions.canChangeSettings || this.acceptingPrompt || this.activeRun)
-      throw new Error("请等当前任务和审批结束后再应用插件变更。");
+      throw new Error(t("请等当前任务和审批结束后再应用插件变更。"));
     const revision = this.pluginRevision;
     const id = this.status.session!.id;
-    this.restartWithMode(this.status.permissions.selected);
+    this.restart();
     await this.connect();
     if (this.status.phase === "offline") throw new Error(this.status.message);
-    if (id !== this.status.session?.id) throw new Error("Pi 重启后会话已变化，请检查当前会话。");
+    if (id !== this.status.session?.id) throw new Error(t("Pi 重启后会话已变化，请检查当前会话。"));
     const connection = this.connection;
-    if (!connection) throw new Error("Pi 尚未连接。");
-    const commands = await this.listExtensionCommands(connection);
-    if (this.connection !== connection) throw new Error("Pi 连接已切换。");
+    if (!connection) throw new Error(t("Pi 尚未连接。"));
+    const commands = await this.extensionCatalog!;
+    if (this.connection !== connection) throw new Error(t("Pi 连接已切换。"));
     if (revision === this.pluginRevision) this.status.pluginsPending = false;
     this.publishStatus();
     return commands.map(({ name }) => name);
   }
 
-  private restartWithMode(mode: ToolPermissionMode) {
+  private restart() {
     this.resumeSettings = { model: this.status.model, thinkingLevel: this.status.thinkingLevel };
-    this.status.permissions = { selected: mode };
-    this.abortSettings("Pi 正在重启，设置未生效。");
+    this.abortSettings(t("Pi 正在重启，设置未生效。"));
     this.dispose();
   }
 
@@ -539,10 +564,10 @@ export class ChatSession {
       !this.currentStatus().actions.canPrompt ||
       this.status.session?.id !== sessionId
     )
-      throw new Error("Pi 会话尚不可用。");
+      throw new Error(t("Pi 会话尚不可用。"));
     const commands = await this.listExtensionCommands(connection);
     if (this.connection !== connection || this.status.session?.id !== sessionId)
-      throw new Error("Pi 会话已切换。");
+      throw new Error(t("Pi 会话已切换。"));
     return commands;
   }
 
@@ -552,7 +577,7 @@ export class ChatSession {
       const commands = await this.listExtensionCommands(connection);
       if (this.connection !== connection) return;
       if (!commands.length) {
-        this.emitEntry(this.transcript.append("notice", "Pi 没有发现可用的扩展命令。"));
+        this.emitEntry(this.transcript.append("notice", t("Pi 没有发现可用的扩展命令。")));
         return;
       }
       const command = await pick(commands);
@@ -587,7 +612,9 @@ export class ChatSession {
     this.connecting = undefined;
     this.pendingCreation = undefined;
     this.stoppingApprovals = undefined;
-    this.status.permissions = { selected: this.status.permissions.selected };
+    this.permissionsRequest = undefined;
+    this.extensionCatalog = undefined;
+    this.status.hasPermissionsCommand = false;
     const connection = this.connection;
     if (!connection) return;
     this.connection = undefined;
@@ -675,10 +702,6 @@ export class ChatSession {
     this.status.model = state.model ? { ...state.model } : undefined;
     this.supportsImages = state.supportsImages ?? false;
     this.status.thinkingLevel = state.thinkingLevel;
-    this.status.permissions = {
-      selected: this.status.permissions.selected,
-      applied: state.permissionMode,
-    };
     this.status.session = {
       id: state.sessionId,
       ...(state.sessionName ? { name: state.sessionName } : {}),
@@ -712,13 +735,12 @@ export class ChatSession {
             },
           }
         : {}),
-      permissions: { ...this.status.permissions },
       dialog:
         dialog && "preview" in dialog
           ? {
               id: dialog.id,
               method: dialog.method,
-              title: "写入审批",
+              title: t("写入审批"),
               tool: dialog.preview.tool,
               path: dialog.preview.path,
               refreshed: dialog.preview.refreshed,
@@ -727,7 +749,7 @@ export class ChatSession {
             ? {
                 id: dialog.id,
                 method: "tool_approval",
-                title: "工具执行审批",
+                title: t("工具执行审批"),
                 tool: dialog.approval.tool,
                 input: dialog.approval.input,
               }
@@ -779,7 +801,7 @@ export class ChatSession {
 
   private disconnect(connection: AgentConnection, message: string) {
     if (this.connection !== connection) return;
-    this.abortSettings("Pi 已断开，设置未生效。");
+    this.abortSettings(t("Pi 已断开，设置未生效。"));
     this.dispose();
     this.setPhase("offline", String(message).slice(0, 12_000));
   }
@@ -801,8 +823,8 @@ export class ChatSession {
     action: (connection: AgentConnection) => Promise<T>,
   ): Promise<T> {
     const connection = this.connection;
-    if (!connection) throw new Error("Pi 尚未连接。");
-    if (this.status.phase !== "idle") throw new Error("Pi 正在处理上一项操作，请稍后再改设置。");
+    if (!connection) throw new Error(t("Pi 尚未连接。"));
+    if (this.status.phase !== "idle") throw new Error(t("Pi 正在处理上一项操作，请稍后再改设置。"));
     this.setPhase("working");
     // 会话一变，挂起的设置请求立即结束，不让旧结果写回新状态。
     let abort: (error: Error) => void = () => {};
@@ -832,7 +854,7 @@ export class ChatSession {
       connection.listModels(),
       connection.listThinkingLevels(),
     ]);
-    if (this.connection !== connection) throw new Error("连接已切换");
+    if (this.connection !== connection) throw new Error(t("连接已切换"));
     return {
       sessionId: state.sessionId,
       ...(state.model ? { model: state.model } : {}),
@@ -841,7 +863,7 @@ export class ChatSession {
     };
   }
 
-  private handleDialog(event: AgentUiRequest) {
+  private handleDialog(connection: AgentConnection, event: AgentUiRequest) {
     switch (event.method) {
       case "write_approval":
       case "tool_approval":
@@ -856,7 +878,10 @@ export class ChatSession {
           this.stoppingApprovals.add(event.id);
           break;
         }
-        this.dialogs.set(event.id, event);
+        if (event.method === "select" && this.permissionsRequest === connection) {
+          this.permissionsRequest = undefined;
+          this.dialogs.set(event.id, { ...event, presentation: "permissions" });
+        } else this.dialogs.set(event.id, event);
         if (this.isStopping()) this.answerDialog(event.id, null);
         else this.publishStatus();
         break;
@@ -922,7 +947,7 @@ export class ChatSession {
         const changed = event.state.sessionId !== this.status.session?.id;
         this.applyState(event.state);
         // 会话身份或连接变了，旧设置结果不再属于当前页面。
-        if (changed) this.abortSettings("Pi 已切换会话，设置未生效。");
+        if (changed) this.abortSettings(t("Pi 已切换会话，设置未生效。"));
         this.publishStatus();
         break;
       }
@@ -992,7 +1017,7 @@ export class ChatSession {
         const changed = this.transcript.finishRun(event.aborted || this.isStopping());
         for (const entry of changed) this.emitEntry(entry);
         if (!this.isStopping()) {
-          if (event.aborted) this.emitEntry(this.transcript.append("notice", "已停止。"));
+          if (event.aborted) this.emitEntry(this.transcript.append("notice", t("已停止。")));
           this.refreshTarget();
           if (this.status.phase === "running") this.setPhase("idle");
           else if (hadQueue || hadApproval) this.publishStatus();
@@ -1008,14 +1033,19 @@ export class ChatSession {
         break;
       }
       case "extension_ui_request":
-        this.handleDialog(event.request);
+        this.handleDialog(connection, event.request);
         break;
       case "extension_error":
         // 来源写进条目，同一条文本出错时能看出是哪个扩展的哪个事件。
         this.emitEntry(
           this.transcript.append(
             "error",
-            `${event.error}\n来源：${event.extensionPath}${event.event ? ` · ${event.event}` : ""}`,
+            t(
+              "{0}\n来源：{1}{2}",
+              event.error,
+              event.extensionPath,
+              event.event ? ` · ${event.event}` : "",
+            ),
           ),
         );
         break;

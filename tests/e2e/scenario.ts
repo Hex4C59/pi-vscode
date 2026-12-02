@@ -69,3 +69,16 @@ export function scenario(
     }
   });
 }
+
+/** 用显式安装的测试插件检查工具审批和权限入口。 */
+export function approvalScenario(
+  id: string,
+  name: string,
+  run: Scenario,
+  options: ScenarioOptions = {},
+) {
+  scenario(id, name, run, {
+    ...options,
+    desktop: (dir) => ({ ...options.desktop?.(dir), approvalFixture: true }),
+  });
+}

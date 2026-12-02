@@ -1,120 +1,146 @@
-// 权限选择器：在输入区选择工具权限，显示 Pi 实际生效的模式。
-import { useEffect, useRef, type KeyboardEvent } from "react";
-import type { SidebarPermissionMode, SidebarStatus } from "../contracts/sidebar";
+// 权限菜单：按 Pi 返回的顺序呈现模式，将原始选项交回应答通道。
+import { useLayoutEffect, useRef } from "react";
+import type { SidebarDialog, SidebarStatus } from "../contracts/sidebar";
+import { t, type MessageKey } from "../shared/i18n";
 
-const modes = ["read_only", "confirm", "auto"] as const;
-const options: Record<SidebarPermissionMode, { label: string; detail: string }> = {
-  read_only: { label: "只读工具", detail: "仅允许内置的读取和搜索工具" },
-  confirm: { label: "改动前确认", detail: "写文件、运行命令或扩展工具前询问" },
-  auto: { label: "自动执行", detail: "允许工具直接执行，包括写入和命令" },
+const modeInfo: Record<string, { icon: string; title: MessageKey; detail: MessageKey }> = {
+  ask: { icon: "hand", title: "逐次询问", detail: "需要批准时，先由你审阅工具操作。" },
+  plan: { icon: "list-checks", title: "计划模式", detail: "先调查任务并拟定计划，供你审阅。" },
+  navigator: { icon: "compass", title: "调查导航", detail: "允许调查和分析，限制直接实现任务。" },
+  learner: { icon: "book-open", title: "学习模式", detail: "分步引导，由你完成练习。" },
+  auto: { icon: "sparkles", title: "自动审查", detail: "由审批模型评估工具调用的风险和用途。" },
+  full: { icon: "shield-alert", title: "完全放行", detail: "权限插件直接放行工具调用。" },
 };
 
-/** 权限只能在会话空闲时修改，启动期间单独显示应用进度。 */
-export function PermissionPicker({
-  status,
-  onChange,
-}: {
-  status: SidebarStatus;
-  onChange(mode: SidebarPermissionMode): void;
-}) {
-  const { selected, applied } = status.permissions;
-  const enabled = status.actions.canChangeSettings;
-  const panel = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!enabled) panel.current?.hidePopover();
-  }, [enabled]);
+type MenuRequest = Extract<SidebarDialog, { method: "select" }>;
+type Answer = (id: string, value: string | null) => void;
 
-  const close = () => {
-    panel.current!.hidePopover();
-    trigger.current!.focus();
+function ModeMenu({
+  request,
+  current,
+  onAnswer,
+}: {
+  request: MenuRequest;
+  current?: string;
+  onAnswer: Answer;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const answered = useRef(false);
+  const choose = (value: string | null) => {
+    if (answered.current) return;
+    answered.current = true;
+    onAnswer(request.id, value);
   };
-  const navigate = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const next: Record<string, number> = {
-      ArrowDown: (index + 1) % modes.length,
-      ArrowUp: (index + modes.length - 1) % modes.length,
-      Home: 0,
-      End: modes.length - 1,
-    };
-    if (event.key in next) {
-      event.preventDefault();
-      panel.current!.querySelectorAll("button")[next[event.key]].focus();
-    }
-  };
+  useLayoutEffect(() => {
+    const el = panel.current!;
+    el.showPopover();
+    (
+      el.querySelector<HTMLButtonElement>('[aria-checked="true"]') ??
+      el.querySelector<HTMLButtonElement>("button")
+    )?.focus();
+  }, []);
   return (
-    <div className="permission-picker">
-      <button
-        type="button"
-        id="permission-mode"
-        className="quiet"
-        ref={trigger}
-        popoverTarget="permission-menu"
-        aria-haspopup="menu"
-        aria-label={`工具权限，${options[selected].label}`}
-        title="工具权限"
-        disabled={!enabled}
-      >
-        <span className="icon i-shield" aria-hidden="true" />
-        {options[selected].label}
-        <span className="icon i-chevron" aria-hidden="true" />
-      </button>
-      <div
-        id="permission-menu"
-        ref={panel}
-        popover="auto"
-        role="menu"
-        aria-labelledby="permission-heading"
-        onToggle={(event) => {
-          if (event.newState === "open")
-            panel.current!.querySelector<HTMLButtonElement>('[aria-checked="true"]')!.focus();
-        }}
-        onBlur={(event) => {
-          if (
-            event.relatedTarget &&
-            !event.currentTarget.contains(event.relatedTarget) &&
-            event.relatedTarget !== trigger.current
-          )
-            panel.current!.hidePopover();
-        }}
-      >
-        <div id="permission-heading">工具权限</div>
-        {modes.map((mode, index) => (
+    <div
+      id="permission-menu"
+      ref={panel}
+      popover="auto"
+      role="menu"
+      aria-labelledby="permission-heading"
+      onToggle={(event) => {
+        if (event.newState === "closed") choose(null);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          choose(null);
+          return;
+        }
+        const rows = Array.from(event.currentTarget.querySelectorAll("button"));
+        const index = rows.indexOf(document.activeElement as HTMLButtonElement);
+        const next: Record<string, number> = {
+          ArrowDown: (index + 1) % rows.length,
+          ArrowUp: (index - 1 + rows.length) % rows.length,
+          Home: 0,
+          End: rows.length - 1,
+        };
+        if (Object.hasOwn(next, event.key)) {
+          event.preventDefault();
+          rows[next[event.key]]?.focus();
+        }
+      }}
+    >
+      <div id="permission-heading">{t("选择 Pi 的权限模式")}</div>
+      {request.options.map((value) => {
+        const info = Object.hasOwn(modeInfo, value) ? modeInfo[value] : undefined;
+        const selected = value === current;
+        return (
           <button
+            key={value}
             type="button"
             role="menuitemradio"
-            aria-checked={mode === selected}
-            tabIndex={-1}
-            data-mode={mode}
-            key={mode}
-            disabled={!enabled}
-            onKeyDown={(event) => navigate(event, index)}
-            onClick={() => {
-              close();
-              if (mode !== selected) onChange(mode);
-            }}
+            aria-checked={selected}
+            data-mode={value}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => choose(value)}
           >
-            <strong>{options[mode].label}</strong>
-            <small>{options[mode].detail}</small>
-            {mode === selected && (
-              <span className="permission-check" aria-hidden="true">
-                ✓
-              </span>
-            )}
+            <span
+              className={`icon mode-icon mode-${info?.icon ?? "settings"}`}
+              aria-hidden="true"
+            />
+            <span className="mode-copy">
+              <span className="mode-title">{info ? t(info.title) : value}</span>
+              {info && <span className="mode-detail">{t(info.detail)}</span>}
+            </span>
+            {selected && <span className="icon mode-check" aria-hidden="true" />}
           </button>
-        ))}
-      </div>
-      <output
-        id="permission-applied"
-        data-mode={applied ?? ""}
-        className={applied === selected ? "sr-only" : "permission-progress"}
-        aria-live="polite"
-      >
-        {applied
-          ? `当前：${options[applied].label}`
-          : status.phase === "starting"
-            ? "正在应用…"
-            : "未生效"}
-      </output>
+        );
+      })}
     </div>
+  );
+}
+
+/** 模式的可用性和选中值均由当前 Pi 会话决定。 */
+export function PermissionPicker({
+  status,
+  onOpen,
+  onAnswer,
+}: {
+  status: SidebarStatus;
+  onOpen(): void;
+  onAnswer: Answer;
+}) {
+  if (!status.hasPermissionsCommand) return null;
+  const request =
+    status.dialog?.method === "select" && status.dialog.presentation === "permissions"
+      ? status.dialog
+      : undefined;
+  const reported = status.pluginDisplay?.statuses.find(({ key }) => key === "permissions")?.text;
+  const current = reported?.replace(/^Permissions: /, "");
+  // Pi 的选择标题会包含当前可见模式，例如独立计划工作流中的 plan。
+  const selected = request?.title.match(/\(current: ([^)]+)\)$/)?.[1] ?? current;
+  const label = current || t("工具权限");
+  return (
+    <>
+      <button
+        id="permission-mode"
+        className="quiet"
+        type="button"
+        disabled={!request && !status.actions.canChangeSettings}
+        title={reported || t("工具权限")}
+        aria-label={t("工具权限，{0}", label)}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(request)}
+        aria-controls={request ? "permission-menu" : undefined}
+        onClick={() => (request ? onAnswer(request.id, null) : onOpen())}
+      >
+        <span className="icon i-shield" aria-hidden="true" />
+        <span className="permission-label">{label}</span>
+        <span className="icon i-chevron" aria-hidden="true" />
+      </button>
+      {request && (
+        <ModeMenu key={request.id} request={request} current={selected} onAnswer={onAnswer} />
+      )}
+    </>
   );
 }

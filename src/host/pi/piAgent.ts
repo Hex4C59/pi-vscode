@@ -1,4 +1,5 @@
 // Pi 适配：把 RPC 命令和事件转换成会话端口使用的数据。
+import { t } from "../../shared/i18n";
 import type {
   RpcCommand,
   RpcExtensionUIRequest,
@@ -22,14 +23,9 @@ import type {
   PromptDisposition,
 } from "../../session/agentPort";
 import type { PiLaunch } from "./piLauncher";
-import { PiRpc, type PiEvent } from "./piRpc";
+import { PiRpc, RpcStartupError, type PiEvent } from "./piRpc";
 import { parseWritePreview, writeApprovalTitle } from "./writeApprovalProtocol";
-import {
-  isPermissionMode,
-  parseToolApproval,
-  toolApprovalTitle,
-  toolPermissionsStatusKey,
-} from "./toolPermissionsProtocol";
+import { parseToolApproval, toolApprovalTitle } from "./toolPermissionsProtocol";
 
 function modelInfo({ id, provider }: AgentModel): AgentModel {
   return { id, provider };
@@ -40,7 +36,7 @@ type ThinkingLevelArg = Extract<RpcCommand, { type: "set_thinking_level" }>["lev
 /** 把消息内容收成纯文本；本轮不渲染附件，图片留占位。 */
 function contentText(content: string | Array<{ type: string; text?: string }>): string {
   if (typeof content === "string") return content;
-  return content.map((part) => (part.type === "text" ? (part.text ?? "") : "[图片]")).join("\n");
+  return content.map((part) => (part.type === "text" ? (part.text ?? "") : t("[图片]"))).join("\n");
 }
 
 type PiMessage = Extract<SessionEntry, { type: "message" }>["message"];
@@ -252,20 +248,15 @@ export function createPiAgent(launch: PiLaunch): AgentPort {
 class PiConnection implements AgentConnection {
   private readonly rpc: PiRpc;
   private startupUiMethods: Set<string> | undefined = new Set();
-  private permissionMode?: AgentState["permissionMode"];
 
   constructor(
-    private readonly launch: PiLaunch,
+    launch: PiLaunch,
     private readonly onEvent: (event: AgentEvent) => void,
   ) {
     this.rpc = new PiRpc(
       launch,
       (event) => {
         if (event.type === "extension_ui_request") {
-          if (event.method === "setStatus" && event.statusKey === toolPermissionsStatusKey) {
-            this.permissionMode = isPermissionMode(event.statusText) ? event.statusText : undefined;
-            return;
-          }
           this.startupUiMethods?.add(event.method);
         }
         const converted = agentEvent(event);
@@ -280,7 +271,7 @@ class PiConnection implements AgentConnection {
         }
       },
       (error) => {
-        if (error.message.startsWith("Pi 进程退出（")) this.startupFailure("process_exit");
+        if (error instanceof RpcStartupError) this.startupFailure(error.kind);
         onEvent({ type: "process_exit", message: String(error) });
       },
     );
@@ -290,10 +281,7 @@ class PiConnection implements AgentConnection {
   async getState(): Promise<AgentState> {
     try {
       const { data } = await this.rpc.request({ type: "get_state" }, 30_000);
-      if (this.launch.permissionMode && this.permissionMode !== this.launch.permissionMode)
-        throw new Error("Pi 工具权限扩展未就绪或模式不匹配，请检查扩展安装或构建结果。");
       return {
-        ...(this.permissionMode ? { permissionMode: this.permissionMode } : {}),
         ...(data.model
           ? { model: modelInfo(data.model), supportsImages: data.model.input.includes("image") }
           : {}),
@@ -308,7 +296,7 @@ class PiConnection implements AgentConnection {
         ...(data.sessionName ? { sessionName: data.sessionName } : {}),
       };
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith("连接超时：等待 Pi 启动。"))
+      if (error instanceof RpcStartupError && error.kind === "timeout")
         this.startupFailure("timeout");
       throw error;
     } finally {

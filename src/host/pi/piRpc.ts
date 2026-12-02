@@ -1,4 +1,5 @@
 // Pi RPC：管理子进程、按请求 ID 和命令名接收响应，并持续读取事件。
+import { t } from "../../shared/i18n";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { Readable } from "node:stream";
 import type {
@@ -18,6 +19,16 @@ type RpcRecord = RpcResponse | PiEvent;
 type Success = Extract<RpcResponse, { success: true }>;
 type Reply<T extends RpcCommand["type"]> = Extract<Success, { command: T }>;
 type Pending = { command: RpcCommand["type"]; settle: (reply: RpcResponse | Error) => void };
+
+/** 用稳定的错误类别区分握手失败原因，界面语言可以随时切换。 */
+export class RpcStartupError extends Error {
+  constructor(
+    readonly kind: "timeout" | "process_exit",
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 /** 跨块拼接 UTF-8，只用 LF 判断一条记录是否收齐。 */
 export function readJsonLines(stream: Readable, onRecord: (record: RpcRecord) => void) {
@@ -77,7 +88,7 @@ export class PiRpc {
       if (!this.closing) onClose(error);
     };
     this.child.once("error", (error) =>
-      finish(new Error(`无法启动 Pi，请检查 Node.js 是否在 PATH 中。${error.message}`)),
+      finish(new Error(t("无法启动 Pi，请检查 Node.js 是否在 PATH 中。{0}", error.message))),
     );
     this.child.stdin.on("error", (error) => {
       // 进程退出后 close 会带回 stderr，比管道断开的信息更有用。
@@ -94,7 +105,7 @@ export class PiRpc {
       // close 要等输出流关闭，诊断才能带上最后一段 stderr。
       this.child.once("close", (code, signal) => {
         resolve();
-        finish(this.diagnostic(`Pi 进程退出（${signal ?? code}）。`));
+        finish(this.diagnostic("process_exit", t("Pi 进程退出（{0}）。", signal ?? code)));
       });
     });
   }
@@ -111,7 +122,9 @@ export class PiRpc {
         timeout === undefined
           ? undefined
           : setTimeout(() => {
-              this.pending.get(id)?.settle(this.diagnostic("连接超时：等待 Pi 启动。"));
+              this.pending
+                .get(id)
+                ?.settle(this.diagnostic("timeout", t("连接超时：等待 Pi 启动。")));
             }, timeout);
       this.pending.set(id, {
         command: command.type,
@@ -157,9 +170,9 @@ export class PiRpc {
     return { stderr: this.stderr.trim(), uiMethods: [...(this.startupUiMethods ?? [])] };
   }
 
-  private diagnostic(summary: string) {
+  private diagnostic(kind: RpcStartupError["kind"], summary: string) {
     const methods = [...(this.startupUiMethods ?? [])].join("、");
-    const ui = methods && `握手期间收到扩展 UI 请求：${methods}。`;
-    return new Error([summary, ui, this.stderr.trim()].filter(Boolean).join("\n"));
+    const ui = methods && t("握手期间收到扩展 UI 请求：{0}。", methods);
+    return new RpcStartupError(kind, [summary, ui, this.stderr.trim()].filter(Boolean).join("\n"));
   }
 }

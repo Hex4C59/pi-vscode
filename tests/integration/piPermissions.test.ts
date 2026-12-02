@@ -21,7 +21,6 @@ async function withPermissionPi(
     args: [resolve("tests/fixtures/fake-permissions.cjs")],
     cwd,
     env: { ...process.env, PI_TEST_PERMISSION_STATUS: status },
-    permissionMode: "confirm" as const,
   };
   const connection = createPiAgent(launch).open((event) => events.push(event));
   try {
@@ -32,14 +31,9 @@ async function withPermissionPi(
   }
 }
 
-test("PERMISSION-04 受管 Pi 只有在权限模式匹配后才连接", async () => {
-  for (const status of ["missing", "read_only", "invalid"]) {
-    await withPermissionPi(status, async (connection) => {
-      await expect(connection.getState()).rejects.toThrow("权限");
-    });
-  }
-  await withPermissionPi("confirm", async (connection) => {
-    expect(await connection.getState()).toMatchObject({ permissionMode: "confirm" });
+test("PERMISSION-04 Pi 可在未安装权限插件时连接", async () => {
+  await withPermissionPi("missing", async (connection) => {
+    expect(await connection.getState()).toMatchObject({ sessionId: "session-a" });
   });
 });
 

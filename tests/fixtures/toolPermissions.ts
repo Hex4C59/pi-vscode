@@ -11,7 +11,7 @@ import type {
   ToolDefinition,
   ToolInfo,
 } from "@earendil-works/pi-coding-agent";
-import toolPermissions from "../../src/host/pi/toolPermissions";
+import toolPermissions from "./approvalPlugin";
 
 export type PermissionMode = "read_only" | "confirm" | "auto";
 type Hook = (event: ExtensionEvent, ctx: ExtensionContext) => unknown;
@@ -40,7 +40,7 @@ export interface Invocation {
 }
 
 const extensionSource: ToolInfo["sourceInfo"] = {
-  path: resolve("src/host/pi/toolPermissions.ts"),
+  path: resolve("tests/fixtures/approvalPlugin.ts"),
   source: "local",
   scope: "temporary",
   origin: "top-level",

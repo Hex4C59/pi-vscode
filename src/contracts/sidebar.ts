@@ -20,12 +20,10 @@ export type SidebarEntry =
       durationMs?: number;
     };
 
-export type SidebarPermissionMode = "read_only" | "confirm" | "auto";
-
 export type SidebarDialog = { id: string; title: string } & (
   | { method: "write_approval"; tool: "edit" | "write"; path: string; refreshed: boolean }
   | { method: "tool_approval"; tool: string; input: string }
-  | { method: "select"; options: string[] }
+  | { method: "select"; presentation?: "permissions"; options: string[] }
   | { method: "confirm"; message: string }
   | { method: "input"; placeholder?: string }
   | { method: "editor"; prefill?: string }
@@ -62,7 +60,7 @@ export interface SidebarStatus {
   session?: SidebarSession;
   model?: SidebarModel;
   thinkingLevel?: string;
-  permissions: { selected: SidebarPermissionMode; applied?: SidebarPermissionMode };
+  hasPermissionsCommand?: boolean;
   message?: string;
   dialog?: SidebarDialog;
   /** Pi 当前待投递的队列；空队列时省略。 */
@@ -155,6 +153,7 @@ export interface SidebarCommand {
 }
 
 export type HostToWebview =
+  | { type: "interface_language"; language: string }
   | SidebarSnapshot
   | { type: "status"; status: SidebarStatus }
   | { type: "entry"; entry: SidebarEntry }
@@ -195,6 +194,7 @@ export type HostToWebview =
     ));
 
 export type WebviewToHost =
+  | { type: "set_interface_language"; language: string }
   | { type: "new_session"; reuseEmpty?: boolean }
   | {
       type:
@@ -236,7 +236,7 @@ export type WebviewToHost =
   | { type: "open_write_preview"; id: string }
   | { type: "read_settings"; requestId: string }
   | { type: "set_model"; requestId: string; model: SidebarModel }
-  | { type: "set_permission_mode"; mode: SidebarPermissionMode }
+  | { type: "open_permissions" }
   | { type: "set_thinking_level"; requestId: string; level: string }
   | { type: "apply_plugins"; requestId: string }
   | { type: "read_plugins"; requestId: string }

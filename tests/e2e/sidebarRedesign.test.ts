@@ -2,9 +2,9 @@
 import { expect } from "vitest";
 import { finalText } from "../fixtures/fake-model-server";
 import { until } from "./cdp";
-import { scenario } from "./scenario";
+import { approvalScenario } from "./scenario";
 
-scenario(
+approvalScenario(
   "E2E-30",
   "深浅主题下的窄侧栏布局和输入操作",
   async ({ ui, desktop, directory, artifacts, step }) => {
@@ -16,15 +16,42 @@ scenario(
     return box.width > 0 && box.height > 0 && box.left >= 0 && box.top >= 0 &&
       box.right <= d.defaultView.innerWidth + 1 && box.bottom <= d.defaultView.innerHeight + 1;
   })()`);
+    const expectSendCircle = async () => {
+      const style = await ui.view<{ radius: string; background: string; square: boolean }>(`(() => {
+        const button = d.querySelector('#send');
+        const css = d.defaultView.getComputedStyle(button);
+        return { radius: css.borderRadius, background: css.backgroundColor,
+          square: button.offsetWidth === button.offsetHeight };
+      })()`);
+      expect(style.radius).toBe("50%");
+      expect(style.square).toBe(true);
+      expect(style.background).not.toBe("rgba(0, 0, 0, 0)");
+    };
     const expectComposer = async () => {
-      for (const selector of ["#composer", "#prompt", "#send", "#permission-mode"])
+      await expectSendCircle();
+      for (const selector of [
+        "#composer",
+        "#prompt",
+        "#send",
+        "#permission-mode",
+        "#model-effort-trigger",
+      ])
         expect(await inside(selector), selector).toBe(true);
       expect(await ui.view(`d.querySelector('#workspace') === null`)).toBe(true);
       expect(
         await ui.view<number>(
-          `d.defaultView.innerHeight - d.querySelector('#chat-secondary-toolbar').getBoundingClientRect().bottom`,
+          `d.defaultView.innerHeight - d.querySelector('#composer').getBoundingClientRect().bottom`,
         ),
       ).toBeLessThanOrEqual(8);
+      expect(
+        await ui.view(`(() => {
+        const [add, permission, model, send] = ['#context-toggle', '#permission-mode', '#model-effort-trigger', '#send']
+          .map(id => d.querySelector(id).getBoundingClientRect());
+        return add.right <= permission.left && permission.right <= model.left &&
+          model.right <= send.left && send.left - model.right <= 6 &&
+          Math.abs(permission.y + permission.height / 2 - send.y - send.height / 2) <= 2;
+      })()`),
+      ).toBe(true);
       expect(
         await ui.view<number>(`d.documentElement.scrollWidth - d.defaultView.innerWidth`),
       ).toBeLessThanOrEqual(1);
@@ -87,6 +114,8 @@ scenario(
         await ui.backToChat();
         const question = "请总结当前工作区的任务。";
         await ui.replaceDraft(question);
+        await expectSendCircle();
+        await capture(`${slug}-320-send-ready`);
         await ui.click("#send");
         await until("消息与回复出现在记录区", () =>
           ui.view(

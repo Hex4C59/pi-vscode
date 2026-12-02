@@ -161,7 +161,7 @@ export function workbench(cdp: Cdp, page: string) {
       })()`);
     // 窗口重载后侧栏可能已经恢复，命令面板此时不一定会打开。
     if (!(await visible()))
-      await runCommand("Pi: 打开侧栏", "Pi: 打开侧栏", {
+      await runCommand("Pi: Open Sidebar", "Pi: Open Sidebar", {
         label: "Pi 位于辅助侧栏",
         read: visible,
       });
@@ -523,7 +523,7 @@ export function workbench(cdp: Cdp, page: string) {
       >(`(() => {
         const action = [...document.querySelectorAll('.part.editor .action-label')]
           .find(el => [el.getAttribute('aria-label'), el.getAttribute('title')]
-            .some(label => label?.includes('Pi: 打开侧栏')));
+            .some(label => label?.includes('Pi: Open Sidebar')));
         if (!action?.checkVisibility()) return;
         const box = action.getBoundingClientRect();
         const style = getComputedStyle(action);
@@ -543,7 +543,7 @@ export function workbench(cdp: Cdp, page: string) {
       main<{ x: number; y: number } | undefined>(`(() => {
         const action = [...document.querySelectorAll('.part.editor .action-label')]
           .find(el => [el.getAttribute('aria-label'), el.getAttribute('title')]
-            .some(label => label?.includes('Pi: 打开侧栏')));
+            .some(label => label?.includes('Pi: Open Sidebar')));
         if (!action?.checkVisibility()) return;
         const box = action.getBoundingClientRect();
         return { x: box.x + box.width / 2, y: box.y + box.height / 2 };

@@ -25,11 +25,6 @@ const webview = {
   outfile: "out/chat.js",
 };
 
-const toolPermissions = {
-  ...host,
-  entryPoints: ["src/host/pi/toolPermissions.ts"],
-  outfile: "out/toolPermissions.js",
-};
 const piPluginsWorker = {
   ...shared,
   entryPoints: ["src/host/pi/piPluginsWorker.ts"],
@@ -39,7 +34,7 @@ const piPluginsWorker = {
   external: ["@earendil-works/pi-coding-agent"],
   outfile: "out/piPluginsWorker.mjs",
 };
-const builds = [host, webview, toolPermissions, piPluginsWorker];
+const builds = [host, webview, piPluginsWorker];
 
 if (watch) {
   const contexts = await Promise.all(builds.map((options) => esbuild.context(options)));

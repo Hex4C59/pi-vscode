@@ -126,7 +126,7 @@ test("QUEUE-04 桥接把运行中提交方式传给会话", async () => {
       entries: [],
       status: {
         phase: "running",
-        permissions: { selected: "confirm", applied: "confirm" },
+
         actions: {
           canPrompt: false,
           canStop: true,

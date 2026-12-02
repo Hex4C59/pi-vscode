@@ -1,8 +1,8 @@
 // Pi 启动参数：为侧栏 RPC 和原生终端定位同一个随包 CLI。
+import { getLanguage, t } from "../../shared/i18n";
 import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { delimiter, resolve } from "node:path";
 import type { SessionTarget } from "../../session/sessionHistory";
-import type { ToolPermissionMode } from "../../session/agentPort";
 
 /** 一次 Pi 启动所用的程序、参数、目录和环境。 */
 export interface PiLaunch {
@@ -10,7 +10,6 @@ export interface PiLaunch {
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
-  permissionMode?: ToolPermissionMode;
 }
 
 /** 从宿主 PATH 解析真正的 Node.js，避免把 Electron 当成 worker 运行时。 */
@@ -36,7 +35,7 @@ export function resolveNode(env: NodeJS.ProcessEnv): string {
         throw error;
     }
   }
-  throw new Error("在宿主 PATH 中找不到可执行的 Node.js。");
+  throw new Error(t("在宿主 PATH 中找不到可执行的 Node.js。"));
 }
 
 /** 从安装目录的包清单取 `bin.pi`，包内目录调整时不用改这里。 */
@@ -45,13 +44,13 @@ export function resolvePiCli(extensionPath: string): string {
   const manifest = JSON.parse(readFileSync(resolve(packageRoot, "package.json"), "utf8")) as {
     bin?: { pi?: string };
   };
-  if (!manifest.bin?.pi) throw new Error("随包 Pi 的 package.json 没有声明 bin.pi。");
+  if (!manifest.bin?.pi) throw new Error(t("随包 Pi 的 package.json 没有声明 bin.pi。"));
   return resolve(packageRoot, manifest.bin.pi);
 }
 
 /** RPC 可按会话目标恢复，原生终端继续沿用原来的临时会话参数。 */
 export interface PiLauncher {
-  (mode: "rpc", target?: SessionTarget, permissionMode?: ToolPermissionMode): PiLaunch;
+  (mode: "rpc", target?: SessionTarget): PiLaunch;
   (mode: "tui"): PiLaunch;
 }
 
@@ -69,22 +68,20 @@ export function createPiLauncher(extensionPath: string, cwd: string): PiLauncher
   delete env.PI_VSCODE_SESSION_PREFLIGHT;
   const nodePath = resolveNode(env);
   const cliPath = resolvePiCli(extensionPath);
-  const toolPermissions = resolve(extensionPath, "out", "toolPermissions.js");
-  return (
-    mode: "rpc" | "tui",
-    target?: SessionTarget,
-    permissionMode: ToolPermissionMode = "confirm",
-  ) => ({
+  return (mode: "rpc" | "tui", target?: SessionTarget) => ({
     nodePath,
     args:
       mode === "rpc"
-        ? [cliPath, "--mode", "rpc", ...sessionArgs(target), "--extension", toolPermissions]
+        ? [cliPath, "--mode", "rpc", ...sessionArgs(target)]
         : [cliPath, "--no-session"],
     cwd,
     env:
       mode === "rpc"
-        ? { ...env, PI_VSCODE_PERMISSION_MODE: permissionMode, PI_VSCODE_SESSION_PREFLIGHT: "1" }
+        ? {
+            ...env,
+            PI_VSCODE_LANGUAGE: getLanguage(),
+            PI_VSCODE_SESSION_PREFLIGHT: "1",
+          }
         : { ...env },
-    ...(mode === "rpc" ? { permissionMode } : {}),
   });
 }

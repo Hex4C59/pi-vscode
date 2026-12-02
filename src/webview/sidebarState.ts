@@ -1,4 +1,5 @@
 // 页面状态：保护草稿、引用、输入候选和设置的异步结果。
+import { t } from "../shared/i18n";
 import {
   type HostToWebview,
   type SidebarCommand,
@@ -81,7 +82,6 @@ export interface SidebarState {
 
 const offlineStatus: SidebarStatus = {
   phase: "offline",
-  permissions: { selected: "confirm" },
   actions: {
     canPrompt: false,
     canStop: false,
@@ -111,7 +111,7 @@ export function createSidebarState(
   };
 }
 
-const referenceLimitError = `一次最多添加 ${maxReferences} 项引用。`;
+const referenceLimitError = t("一次最多添加 {0} 项引用。", maxReferences);
 
 function editDraft(
   state: SidebarState,
@@ -404,6 +404,7 @@ export function sidebarReducer(
         settingsError: undefined,
       };
     }
+    case "interface_language":
     case "copy_code_result":
     case "plugins_applied":
     case "plugins_result":

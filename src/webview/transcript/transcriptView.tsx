@@ -1,4 +1,6 @@
 // 聊天记录：按记录 ID 渲染，助手 Markdown 净化后再显示，工具内容保持纯文本。
+import { getLanguage } from "../../shared/i18n";
+import { useTranslation } from "../interfaceLanguage";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fileFragment, ResponseMarkdown } from "./responseMarkdown";
 import { CopyButton } from "./copyButton";
@@ -6,13 +8,15 @@ import { ExecutionGroup } from "./executionGroup";
 import { transcriptBlocks } from "./executionSteps";
 import type { SidebarEntry } from "../../contracts/sidebar";
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-
 function MessageTime({ stamp, className }: { stamp: number; className?: string }) {
   const date = new Date(stamp);
   return (
-    <time className={className} dateTime={date.toISOString()} title={date.toLocaleString()}>
-      {clock.format(date)}
+    <time
+      className={className}
+      dateTime={date.toISOString()}
+      title={date.toLocaleString(getLanguage())}
+    >
+      {date.toLocaleTimeString(getLanguage(), { hour: "numeric", minute: "2-digit" })}
     </time>
   );
 }
@@ -22,12 +26,17 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
 }: {
   entry: Exclude<SidebarEntry, { kind: "tool" }>;
 }) {
+  const t = useTranslation();
   return (
     <>
       <article
         className={`entry ${entry.kind}`}
         aria-label={
-          entry.kind === "assistant" ? "Pi 回复" : entry.kind === "user" ? "用户消息" : undefined
+          entry.kind === "assistant"
+            ? t("Pi 回复")
+            : entry.kind === "user"
+              ? t("用户消息")
+              : undefined
         }
       >
         {entry.kind === "assistant" ? (
@@ -40,8 +49,8 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
         <MessageTime className="request-time" stamp={entry.timestamp} />
       )}
       {entry.kind === "assistant" && (
-        <footer className="reply-footer" aria-label="回复操作与来源">
-          <CopyButton kind="reply" text={entry.text} label="复制整条回复" />
+        <footer className="reply-footer" aria-label={t("回复操作与来源")}>
+          <CopyButton kind="reply" text={entry.text} label={t("复制整条回复")} />
           <div className="reply-meta">
             {entry.timestamp !== undefined && <MessageTime stamp={entry.timestamp} />}
             {entry.model && (
@@ -50,8 +59,8 @@ const TranscriptEntryView = memo(function TranscriptEntryView({
               </span>
             )}
             {entry.totalTokens !== undefined && entry.totalTokens > 0 && (
-              <span title="本条助手消息的总 token 数">
-                {entry.totalTokens.toLocaleString()} tokens
+              <span title={t("本条助手消息的总 token 数")}>
+                {entry.totalTokens.toLocaleString(getLanguage())} tokens
               </span>
             )}
           </div>
@@ -67,17 +76,14 @@ const pageSize = 60;
 export const TranscriptView = memo(function TranscriptView({
   entries,
   onOpenFile,
-  onExample,
-  onPickSession,
   onNewSession,
 }: {
   entries: SidebarEntry[];
   onNewSession?(): void;
-  onExample?(): void;
-  onPickSession?(): void;
   onOpenFile(path: string): void;
 }) {
   const blocks = useMemo(() => transcriptBlocks(entries), [entries]);
+  const t = useTranslation();
   const [start, setStart] = useState(() => Math.max(0, blocks.length - pageSize));
   const beforePrepend = useRef<number | undefined>(undefined);
   const viewport = useRef<HTMLElement>(null);
@@ -95,7 +101,7 @@ export const TranscriptView = memo(function TranscriptView({
     <main
       id="conversation"
       ref={viewport}
-      aria-label="会话记录"
+      aria-label={t("会话记录")}
       onClick={(event) => {
         if (!(event.target instanceof Element)) return;
         const anchor = event.target.closest(".assistant a");
@@ -112,20 +118,7 @@ export const TranscriptView = memo(function TranscriptView({
     >
       <div id="empty" hidden={entries.length > 0}>
         <span className="welcome-mark" aria-hidden="true" />
-        <h1>你想在这个项目里做什么？</h1>
-        <div className="welcome-actions">
-          {onPickSession && (
-            <button type="button" id="welcome-history" onClick={onPickSession}>
-              <span className="icon i-clock" aria-hidden="true" />
-              打开会话历史
-            </button>
-          )}
-          {onExample && (
-            <button type="button" id="welcome-example" onClick={onExample}>
-              试写一个代码审阅任务
-            </button>
-          )}
-        </div>
+        <h1>{t("你想在这个项目里做什么？")}</h1>
       </div>
       {entries.length > 0 && start === 0 && (
         <div className="conversation-start">
@@ -135,9 +128,9 @@ export const TranscriptView = memo(function TranscriptView({
             type="button"
             disabled={!onNewSession}
             onClick={onNewSession}
-            title="开始新会话，当前记录可从历史打开"
+            title={t("开始新会话，当前记录可从历史打开")}
           >
-            重新开始
+            {t("重新开始")}
           </button>
         </div>
       )}
@@ -151,7 +144,7 @@ export const TranscriptView = memo(function TranscriptView({
             setStart(Math.max(0, start - pageSize));
           }}
         >
-          加载更早的记录
+          {t("加载更早的记录")}
         </button>
       )}
       <div id="entries">
@@ -176,7 +169,7 @@ export const TranscriptView = memo(function TranscriptView({
             setAway(false);
           }}
         >
-          回到最新 ↓
+          {t("回到最新 ↓")}
         </button>
       )}
     </main>

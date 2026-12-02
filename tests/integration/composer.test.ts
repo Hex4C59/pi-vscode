@@ -36,7 +36,7 @@ function renderDraft(references: SidebarReference[]) {
   );
 }
 
-test("COMPOSER-VIEW 附件和模型位于输入框内，权限位于下方工具栏", () => {
+test("COMPOSER-VIEW 输入区左侧依次为添加和权限，右侧为模型和发送", () => {
   const html = renderDraft([]);
   const form = html.match(/<form[^>]*id="composer"[\s\S]*?<\/form>/)?.[0] ?? "";
   for (const id of [
@@ -54,10 +54,11 @@ test("COMPOSER-VIEW 附件和模型位于输入框内，权限位于下方工具
     "send",
   ])
     expect(form).toContain(`id="${id}"`);
-  expect(form).not.toContain('id="permission-mode"');
-  expect(html.slice(html.indexOf("</form>"))).toMatch(
-    /<footer[^>]*id="chat-secondary-toolbar"[^>]*>[\s\S]*?id="permission-mode"[\s\S]*?<\/footer>/,
-  );
+  const [tools, execute] = form.split('class="composer-execute"');
+  expect(tools).toContain('id="context-toggle"');
+  expect(execute).toMatch(/id="model-effort-trigger"[\s\S]*?id="send"/);
+  expect(form).not.toContain("选择 Pi Agent 扩展命令");
+  expect(html).not.toContain('id="chat-secondary-toolbar"');
   expect(form).toMatch(/id="context-options"[^>]*popover="auto"/);
 });
 

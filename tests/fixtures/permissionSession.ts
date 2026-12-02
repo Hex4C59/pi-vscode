@@ -1,11 +1,8 @@
 // 权限会话夹具：逐个控制连接退出，检查模式切换是否串行接续同一会话。
-import type { WebviewToHost } from "../../src/contracts/sidebar";
 import { createChatHost } from "../../src/host/vscode/chatBridge";
 import type { AgentConnection, AgentEvent, AgentState } from "../../src/session/agentPort";
 import { ChatSession } from "../../src/session/chatSession";
 import type { SessionTarget } from "../../src/session/sessionHistory";
-
-export type Mode = "read_only" | "confirm" | "auto";
 
 /** 让异步连接在没有真实进程的测试里结算。 */
 export async function flushPermissions() {
@@ -13,12 +10,11 @@ export async function flushPermissions() {
 }
 
 /** 通过现有宿主入口选择模式，并可扣留旧进程的退出结果。 */
-export function permissionSession(initial: Mode = "confirm", fileExists = true) {
-  const remembered: Mode[] = [];
+export function permissionSession(commands: string[] = []) {
+  const submissions: string[] = [];
   const answers: Array<[string, string | boolean | null]> = [];
   const launches: Array<{
     target: SessionTarget;
-    mode: Mode | undefined;
     emit(event: AgentEvent): void;
     disposed: boolean;
     holdExit: boolean;
@@ -28,25 +24,21 @@ export function permissionSession(initial: Mode = "confirm", fileExists = true) 
   const options = {
     workspace: { name: "fixture", path: "/workspace" },
     initialTarget: { kind: "continue" } as const,
-    initialPermissionMode: initial,
-    rememberPermissionMode: (mode: Mode) => remembered.push(mode),
     remember: () => {},
-    fileExists: () => fileExists,
-    openPort(target: SessionTarget, mode?: Mode) {
+    openPort(target: SessionTarget) {
       return {
         open(emit: (event: AgentEvent) => void): AgentConnection {
           let release = () => {};
           const exited = new Promise<void>((resolve) => {
             release = resolve;
           });
-          const control = { target, mode, emit, disposed: false, holdExit: false, release };
+          const control = { target, emit, disposed: false, holdExit: false, release };
           launches.push(control);
-          const state: AgentState & { permissionMode?: Mode } = {
+          const state: AgentState = {
             sessionId: "session-a",
             sessionFile: "/sessions/a.jsonl",
             model: { provider: "fixture", id: "model" },
             thinkingLevel: "high",
-            permissionMode: mode,
           };
           return {
             getState: async () => {
@@ -67,7 +59,10 @@ export function permissionSession(initial: Mode = "confirm", fileExists = true) 
                 },
               ],
             }),
-            submitPrompt: async () => "started",
+            submitPrompt: async (text) => {
+              submissions.push(text);
+              return "handled";
+            },
             steer: async () => "queued",
             followUp: async () => "queued",
             clearQueue: async () => ({ steering: [], followUp: [] }),
@@ -75,7 +70,18 @@ export function permissionSession(initial: Mode = "confirm", fileExists = true) 
             newSession: async () => ({ cancelled: false }),
             switchSession: async () => ({ cancelled: false }),
             setSessionName: async () => {},
-            listCommands: async () => [],
+            listCommands: async () =>
+              commands.map((name) => ({
+                name,
+                description: name,
+                source: "extension",
+                sourceInfo: {
+                  path: "permissions.ts",
+                  source: "fixture",
+                  scope: "user",
+                  origin: "package",
+                },
+              })),
             listModels: async () => [],
             setModel: async (model) => model,
             listThinkingLevels: async () => ["high"],
@@ -113,18 +119,11 @@ export function permissionSession(initial: Mode = "confirm", fileExists = true) 
     session,
     launches,
     answers,
-    remembered,
+    submissions,
     failNext: () => {
       failNext = true;
     },
-    permissions: () =>
-      (
-        session.getSnapshot().status as unknown as {
-          permissions?: { selected: Mode; applied?: Mode };
-        }
-      ).permissions,
-    change: (mode: string) =>
-      binding.receive({ type: "set_permission_mode", mode } as unknown as WebviewToHost),
+    open: () => binding.receive({ type: "open_permissions" }),
     async close() {
       binding.dispose();
       for (const connection of launches) connection.release();

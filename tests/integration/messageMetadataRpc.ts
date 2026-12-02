@@ -44,6 +44,9 @@ export async function openMetadataSession(
       case "get_state":
         data = { sessionId: "metadata", model };
         break;
+      case "get_commands":
+        data = { commands: [] };
+        break;
       case "get_entries":
         data = { entries, leafId };
         break;
