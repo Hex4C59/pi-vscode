@@ -1,5 +1,9 @@
 # 功能地图
 
+## E2E-40 切换界面语言
+
+准备一条中文草稿，在「插件与设置」选择 English，检查权限菜单、会话 ID 和草稿。重载窗口确认语言仍是英文，再切回简体中文。
+
 每条路径从用户动作开始。用例在独立桌面编辑器中运行真实 Pi CLI，本地 HTTP 模型返回固定的 SSE 响应。自动用例在 `tests/e2e/`，工作台选择器集中在 `tests/e2e/workbench.ts`。步骤报告保存在 `test-results/e2e/`。
 
 侧栏的会话标题打开历史，右侧提供改名、新建与设置。`#context-toggle` 在输入框左下角展开选区、诊断、图片和命令入口。下文涉及这些入口时，先展开「＋」菜单再选择对应项。输入区的「模型 · 档位」组合按钮用于就地修改当前会话，验收路径见 E2E-32。
@@ -11,7 +15,7 @@
 | 按 Ctrl+Shift+P（macOS 为 Cmd+Shift+P），运行 `Pi: 打开侧栏` | Secondary Side Bar、Pi、会话控件 `#session` | Pi 位于辅助侧栏，会话控件可用且带会话 ID |
 | 在资源管理器打开 `fixture.txt`，按 Ctrl+A 或 Cmd+A，点击「＋ 选区」 | 编辑器、`#attach`、`#references`、`#prompt` | 列表显示 `fixture.txt:1`，输入框仍是原文字 |
 | 输入 `E2E 修改文件` 后按 Enter | `#prompt` | 实际模型请求含改动描述、行号标签和选中正文 |
-| 发起新建或编辑文件 | `#prompt`、`#permission-mode` | 默认确认模式下等待写入前 Diff 审批；只读和自动模式的行为见 E2E-27 |
+| 发起新建或编辑文件 | `#prompt`、`#permission-mode` | 审批测试插件请求写入前 Diff 审批，权限插件入口另见 E2E-27 |
 | 选择「查看 Diff」，审阅后点击「允许」 | `#interaction`、`#write-preview`、只读 Diff、`#write-allow` | Pi 的 `edit` 等待审批。Diff 展示原文与拟写文本，磁盘文件在允许前保持原文 |
 | 展开「修改文件」步骤 | `.tool summary`、完成标记 `[data-status="done"]` | 步骤显示目标路径，详情可核对 `edit` 输入输出，磁盘文件变为 `edited through Pi` |
 | 等待回复 | `.assistant`、`#prompt`、`#references` | 显示加粗文本和代码块，草稿与引用清空，远程图片不渲染 |
@@ -96,14 +100,13 @@
 | 运行 `Developer: Reload Window` 后重新打开侧栏 | Secondary Side Bar、`#entries`、`#session` | 会话 ID 不变，历史与重载前一致，Pi 的 `sessionFile` 仍指向原文件，目录里的会话文件数不变 |
 | 新建会话后不发消息就重载 | `#new-session`、`#session` | 重载后仍是这条空会话的 ID，历史为空；再发送提问写入它自己的文件，不接到旧会话 |
 
-## E2E-05 从空会话欢迎页接续当前项目的历史
+## E2E-05 从顶栏接续当前项目的历史
 
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
-| 在 280 px 和 540 px 的侧栏打开空会话 | `#empty .welcome-mark`、`#welcome-history` | 欢迎图标位于记录区中线，历史入口可用 |
-| 点击「试写一个代码审阅任务」 | `#welcome-example`、`#prompt` | 输入框获得焦点并填入示例，记录仍为空 |
+| 在 280 px 和 540 px 的侧栏打开空会话 | `#empty .welcome-mark` | 欢迎图标位于记录区中线，图标下只有「你想在这个项目里做什么？」 |
 | 在会话 A 发一条消息后点击「＋ 新会话」 | `#new-session`、`#entries` | 会话 ID 改变、历史清空 |
-| 在欢迎页点击「打开会话历史」 | `#welcome-history`、Quick Pick | A 以首条消息或名称出现；选中后 ID、历史和 Pi 的 `sessionFile` 回到 A |
+| 点击顶栏「← Pi · 会话标题」 | `#session`、Quick Pick | A 以首条消息或名称出现；选中后 ID、历史和 Pi 的 `sessionFile` 回到 A |
 | 在恢复的会话继续提问 | `#prompt` | 新内容写入 A 的会话文件，不新建文件 |
 
 ## E2E-06 切换会话后写入目标文件
@@ -266,22 +269,15 @@
 
 | 用户动作 | 定位 | 预期结果 |
 | --- | --- | --- |
-| 在默认确认模式请求 Shell 写入，再拒绝 | `#permission-applied`、`#tool-deny` | 显示工具名和参数，拒绝前后目标文件都不存在 |
+| 加载审批测试插件后请求 Shell 写入，再拒绝 | `#interaction`、`#tool-deny` | 显示工具名和参数，拒绝前后目标文件都不存在 |
 | 再次请求，收起重开侧栏，然后允许 | `#interaction[data-approval-id]`、`#tool-allow` | 恢复同一审批，批准后才出现命令生成的文件 |
 | 请求第三方工具，先停止，再重试并允许 | `#stop`、`#tool-allow` | 作者的只读提示不跳过审批；停止不产生文件，重试批准后产生文件 |
 | 同一模型消息有两个工具，批准第一个，在第二个审批时停止 | `#tool-allow`、`#stop` | 已批准但未执行的同批工具也不产生文件 |
 | 批准会发起嵌套 bash 的扩展工具，然后拒绝子调用 | `#interaction`、`#tool-deny` | 子调用再次请求批准；外层工具返回子调用失败信息，磁盘无嵌套命令的副作用 |
 
-## E2E-27 切换权限后保留会话，重载保留选择
+## E2E-27 打开 Pi 权限插件的模式选择
 
-| 用户动作 | 定位 | 预期结果 |
-| --- | --- | --- |
-| 空会话切换到只读，再请求读取文件 | `#permission-mode`、`#permission-applied`、`#session` | 新模式经 Pi 确认后生效，会话 ID 不变，内置 read 成功 |
-| 分别请求 edit、bash 和第三方工具 | 工具卡片、实际磁盘文件 | 三者均失败并说明只读限制，没有写入副作用 |
-| 切到自动执行，再运行相同三类操作 | `#permission-mode`、工具卡片 | 同一会话与历史保留，不出现审批，文件与命令结果正确 |
-| 重载窗口并重开侧栏，再切回确认 | `#permission-applied`、`#entries`、`#session` | 恢复自动模式、原会话和历史，仍可切回确认 |
-
-空会话首次提问前的模型与推理档位恢复另由真实 Pi 用例 `PERMISSION-07` 验证；落盘后的身份与历史由 `PERMISSION-08` 验证。
+在已安装权限插件的隔离会话准备草稿，点击 `#permission-mode`。检查 Pi 提供的选项，先取消，再选择一个模式。按钮随插件的状态更新，会话 ID 与草稿保留。提供 `PI_E2E_PERMISSIONS_PACKAGE` 时使用本机权限包，否则使用提供自定义模式的夹具。真实 Pi 加载和卸载插件后的入口变化另见 `PERMISSION-07`。
 
 ## E2E-28 引用未保存代码上的 TypeScript 诊断
 
@@ -297,7 +293,7 @@
 
 ## E2E-30 深浅主题下的窄侧栏布局和输入操作
 
-在工作台分别选择 Dark Modern 和 Light Modern，比较 Webview 和实际辅助侧栏的背景色，拖动分隔线到 280、320、400 像素。核对右对齐的提问气泡、输入框下方的权限栏和水平溢出。使用鼠标、Escape 和 Enter 操作添加菜单，从设置页返回后发送并核对回复。最后只滚动长会话记录，确认输入区仍在视口底部。各主题保存工作台全图和侧栏裁图。如本机装有 One Dark Pro，把 `PI_E2E_ONE_DARK_PRO_EXTENSION` 指向其扩展目录即可在此次隔离测试中追加同主题短消息截图。
+在工作台分别选择 Dark Modern 和 Light Modern，比较 Webview 和实际辅助侧栏的背景色，拖动分隔线到 280、320、400 像素。核对提问气泡靠右，输入框内「＋」与权限选择器靠左，模型选择器紧挨右侧发送按钮，页面无水平溢出。使用鼠标、Escape 和 Enter 操作添加菜单，从设置页返回后发送并核对回复。最后只滚动长会话记录，确认输入区仍在视口底部。各主题保存工作台全图和侧栏裁图。如本机装有 One Dark Pro，把 `PI_E2E_ONE_DARK_PRO_EXTENSION` 指向其扩展目录即可在此次隔离测试中追加同主题短消息截图。
 
 ## E2E-31 在窄侧栏回看执行记录并定位失败
 

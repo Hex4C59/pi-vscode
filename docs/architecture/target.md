@@ -40,6 +40,9 @@ src/
   contracts/
     sidebar.ts
   shared/
+    i18n.ts
+    locales/
+      en.ts
     reference.ts
   session/
     agentPort.ts
@@ -55,7 +58,6 @@ src/
       piPluginsWorker.ts
       piRpc.ts
       piSessionHistory.ts
-      toolPermissions.ts
       toolPermissionsProtocol.ts
       writeApprovalProtocol.ts
     vscode/
@@ -69,6 +71,7 @@ src/
       piTerminal.ts
       selection.ts
   webview/
+    interfaceLanguage.ts
     main.tsx
     chatApp.tsx
     useSidebar.ts
@@ -78,6 +81,7 @@ src/
     composer.tsx
     contextMenu.tsx
     dialogView.tsx
+    approvalCard.tsx
     modelPicker.tsx
     permissionPicker.tsx
     pluginPanel.tsx
@@ -107,7 +111,6 @@ src/
 | `host/pi/piLauncher.ts` | 为 RPC、包管理器和交互终端解析同版本的 Pi 入口与环境，按工作目录、会话目标和运行方式生成参数列表。 |
 | `host/pi/piPlugins.ts`、`piPluginsWorker.ts` | 宿主侧串行排队，独立 ESM 进程通过 Pi SDK 读写设置。扩展宿主不直接加载 Pi 的 ESM SDK。 |
 | `host/pi/piSessionHistory.ts` | 用 Pi SDK 的会话目录查询实现 `SessionHistory`。 |
-| `host/pi/toolPermissions.ts`、`toolPermissionsProtocol.ts`、`writeApprovalProtocol.ts` | 随包分发并由 Pi 加载的扩展：在 `tool_call` 前应用只读、确认或自动模式，为 `edit`、`write` 计算写入前预览。协议文件只约定启动模式、就绪事件和确认字段。 |
 | `host/vscode/chatView.ts`、`chatHtml.ts` | 建立和释放页面绑定，HTML 提供挂载点、脚本样式地址和 CSP。页面销毁时只释放绑定，会话仍由宿主保留。 |
 | `host/vscode/chatBridge.ts` | 校验页面消息，分派会话、附件和插件动作，把工作台数据转成侧栏消息。私有回执只送回发起绑定。 |
 | `host/vscode/attachments.ts`、`selection.ts`、`diagnostics.ts`、`fencedText.ts` | 签发文件、选区、诊断和图片引用，校验工作区归属与图片内容，在发送时提供文本和图片载荷。 |
@@ -184,13 +187,9 @@ Pi 升级涉及命令或事件字段时，适配在 `host/pi/` 完成。发送�
 
 ### 工具权限
 
-- 「只读工具」允许 Pi 的内置读取、搜索和列表工具，阻止其他工具调用。
-- 「改动前确认」允许相同的只读工具。写入、运行命令和其余工具执行前显示工具名与调用参数，等待用户批准或拒绝。
-- 「自动执行」沿用 Pi 的工具配置和扩展行为。
+宿主在连接 Pi 时读取扩展命令目录。只有当前连接提供 `/permissions` 时才显示权限入口。插件通过标准选择框给出可用模式并执行工具审批。
 
-宿主用启动参数为受管 Pi 指定权限模式，并通过 `--extension` 装载随包提供的审批扩展。审批扩展在启动时报告生效的模式，在 Pi 的 `tool_call` 事件上执行策略。确认通过 RPC 对话框返回，拒绝时 Pi 阻止该次工具执行。权限选择作用于经 Pi 工具管线发起的模型工具调用和嵌套调用。Pi 项目信任控制项目扩展的装载，扩展代码使用 Pi 进程的系统权限。
-
-切换权限模式时，宿主区分已选择和已应用的模式，在会话空闲时接续同一个持久会话并应用新的启动参数。临时会话保留当前上下文，新模式从下一次启动生效。受管终端使用相同的启动权限，由 Pi 原生界面处理确认。
+应用插件变更会接续当前会话、重新读取命令目录和插件状态。
 
 ### 改动审批与审阅
 

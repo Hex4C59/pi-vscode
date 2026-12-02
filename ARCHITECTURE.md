@@ -14,7 +14,7 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 
 ## 代码地图
 
-宿主的依赖方向是 `extension.ts` → `host/vscode/chatView.ts` → `host/vscode/chatBridge.ts` → `session/chatSession.ts` → `session/agentPort.ts`。`session/chatSession.ts` 用 `session/transcript.ts` 生成记录，用 `session/sessionHistory.ts` 查询会话目录（由 `host/pi/piSessionHistory.ts` 实现）；插件设置经 `session/pluginCatalog.ts` 的端口交给 `host/pi/piPlugins.ts`；`host/pi/piAgent.ts` 实现端口，内部用 `host/pi/piRpc.ts` 收发 RPC；`host/pi/piLauncher.ts` 给 RPC 和原生终端同一份 Node、CLI 与环境。宿主与页面共用的运行时常量在 `src/shared/reference.ts`，`src/contracts/` 只放类型。构建分别打包宿主、Webview 和 Pi 写入审批扩展。 [扩展清单](package.json) · [构建配置](scripts/esbuild.mjs)
+宿主的依赖方向是 `extension.ts` → `host/vscode/chatView.ts` → `host/vscode/chatBridge.ts` → `session/chatSession.ts` → `session/agentPort.ts`。`session/chatSession.ts` 用 `session/transcript.ts` 生成记录，用 `session/sessionHistory.ts` 查询会话目录（由 `host/pi/piSessionHistory.ts` 实现）；插件设置经 `session/pluginCatalog.ts` 的端口交给 `host/pi/piPlugins.ts`；`host/pi/piAgent.ts` 实现端口，内部用 `host/pi/piRpc.ts` 收发 RPC；`host/pi/piLauncher.ts` 给 RPC 和原生终端同一份 Node、CLI 与环境。宿主与页面共用的运行时常量在 `src/shared/reference.ts`，`src/contracts/` 只放类型。构建分别打包宿主、Webview 和插件管理 worker。 [扩展清单](package.json) · [构建配置](scripts/esbuild.mjs)
 
 | 入口 | 职责 |
 | --- | --- |
@@ -38,8 +38,7 @@ VS Code 辅助侧栏通过消息与扩展宿主通信。宿主通过 JSONL RPC �
 | [src/host/pi/piLauncher.ts](src/host/pi/piLauncher.ts) | 按随包清单定位 CLI，从宿主 PATH 解析 Node，生成会话恢复参数并为 RPC 加载写入审批扩展。 |
 | [src/host/pi/piPlugins.ts](src/host/pi/piPlugins.ts) | 串行调用独立 worker，读取、安装、移除和更新 Pi 插件包，返回按作用域归类的清单。 |
 | [src/host/pi/piPluginsWorker.ts](src/host/pi/piPluginsWorker.ts) | 在 ESM 进程中通过 Pi SDK 读写 `settings.json`；本地来源移除前按作用域目录还原为绝对路径。 |
-| [src/host/pi/toolPermissions.ts](src/host/pi/toolPermissions.ts) | 在 Pi 工具调用前应用只读、确认或自动模式；确认模式保留 `edit`、`write` 的写入前 Diff，写前复核原文。 |
-| [src/host/pi/toolPermissionsProtocol.ts](src/host/pi/toolPermissionsProtocol.ts) | 约定启动模式、权限就绪事件和带调用 ID 的工具确认。 |
+| [src/host/pi/toolPermissionsProtocol.ts](src/host/pi/toolPermissionsProtocol.ts) | 解析插件发来的带调用 ID 的工具确认。 |
 | [src/host/vscode/piTerminal.ts](src/host/vscode/piTerminal.ts) | 用终端启动参数打开原生 Pi 终端，并登记释放。 |
 | [src/contracts/sidebar.ts](src/contracts/sidebar.ts) | 定义宿主与 Webview 共用的消息类型，含按请求 ID 匹配的提问、设置、命令候选和文件候选回执；只放类型，不放运行时值。 |
 | [src/webview/main.tsx](src/webview/main.tsx)、[chatApp.tsx](src/webview/chatApp.tsx) | 取一次 Webview API，用 `createRoot` 挂载，组合会话、记录、设置和输入区。 |
