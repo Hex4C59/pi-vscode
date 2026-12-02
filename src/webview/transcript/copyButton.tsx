@@ -1,4 +1,5 @@
 // 复制操作：将原文交给扩展宿主写入剪贴板，再在按钮旁显示回执。
+import { t } from "../../shared/i18n";
 import { createContext, useContext, useEffect, useState } from "react";
 
 export const ClipboardWriter = createContext<((text: string) => Promise<boolean>) | null>(null);
@@ -22,7 +23,7 @@ export function CopyButton({
   }, [feedback]);
   async function copy() {
     const ok = await writeClipboard(text);
-    setFeedback(ok ? "已复制" : "复制失败，请选中文字手动复制");
+    setFeedback(ok ? t("已复制") : t("复制失败，请选中文字手动复制"));
   }
   return (
     <>

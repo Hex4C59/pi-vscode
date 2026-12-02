@@ -1,12 +1,18 @@
 // 执行视图：收起连续调用，用步骤目标、状态和原始内容呈现执行过程。
+import { t } from "../../shared/i18n";
 import { useState } from "react";
 import { stepTitle, type ToolStep } from "./executionSteps";
 
 function durationLabel(ms: number) {
-  return ms < 1000 ? `${Math.round(ms)} 毫秒` : `${Math.round(ms / 100) / 10} 秒`;
+  return ms < 1000 ? t("{0} 毫秒", Math.round(ms)) : t("{0} 秒", Math.round(ms / 100) / 10);
 }
 
-const states = { running: "运行中", done: "完成", error: "失败", stopped: "已停止" };
+const states = {
+  running: "运行中",
+  done: "完成",
+  error: "失败",
+  stopped: "已停止",
+} as const;
 function Step({ step, onExpand }: { step: ToolStep; onExpand(): void }) {
   const { verb, target } = stepTitle(step);
   return (
@@ -28,19 +34,19 @@ function Step({ step, onExpand }: { step: ToolStep; onExpand(): void }) {
           className={step.status === "done" ? "sr-only" : "step-status"}
           data-status={step.status}
         >
-          {states[step.status]}
+          {t(states[step.status])}
         </span>
         <span className="disclosure" aria-hidden="true" />
       </summary>
       <div className="step-detail">
         <div className="detail-label">
           {step.name}
-          {step.input && " · 输入"}
+          {step.input && t(" · 输入")}
         </div>
         {step.input && <pre>{step.input}</pre>}
         {step.output && (
           <>
-            <div className="detail-label">输出</div>
+            <div className="detail-label">{t("输出")}</div>
             <pre>{step.output}</pre>
           </>
         )}
@@ -71,16 +77,28 @@ export function ExecutionGroup({ steps }: { steps: ToolStep[] }) {
         <span className="execution-title">
           <span className="disclosure" aria-hidden="true" />
           <span className="step-count">
-            {current ? "正在执行" : failed || stopped ? "执行记录" : "已完成"} {steps.length} 步
+            {current ? t("正在执行") : failed || stopped ? t("执行记录") : t("已完成")}{" "}
+            {t("{0} 步", steps.length)}
           </span>
           {!current && steps.every((step) => step.durationMs !== undefined) && (
-            <span className="execution-duration" title="这些工具实际执行时长之和">
-              · 累计 {durationLabel(steps.reduce((total, step) => total + step.durationMs!, 0))}
+            <span className="execution-duration" title={t("这些工具实际执行时长之和")}>
+              {t(
+                "· 累计 {0}",
+                durationLabel(steps.reduce((total, step) => total + step.durationMs!, 0)),
+              )}
             </span>
           )}
         </span>
-        {failed > 0 && <span className="group-error">{failed} 步失败</span>}
-        {stopped > 0 && <span className="step-count">{stopped} 步停止</span>}
+        {failed > 0 && (
+          <span className="group-error">
+            {failed} {t("步失败")}
+          </span>
+        )}
+        {stopped > 0 && (
+          <span className="step-count">
+            {stopped} {t("步停止")}
+          </span>
+        )}
         {liveTitle && (
           <span className="live-target">
             <span className="step-state" data-state="running" aria-hidden="true" />

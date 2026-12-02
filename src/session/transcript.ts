@@ -1,4 +1,5 @@
 // 记录：把 Pi 的持久条目和实时事件整理成侧栏使用的聊天与工具记录。
+import { t } from "../shared/i18n";
 import type { AgentHistory, AssistantMetadata } from "./agentPort";
 
 type ToolEntry = Extract<TranscriptEntry, { kind: "tool" }>;
@@ -21,7 +22,7 @@ export type TranscriptEntry =
     };
 
 function preview(text: string) {
-  return text.length > outputLimit ? `${text.slice(0, outputLimit)}\n…（已截断）` : text;
+  return text.length > outputLimit ? t("{0}\n…（已截断）", text.slice(0, outputLimit)) : text;
 }
 
 function copy(entry: TranscriptEntry): TranscriptEntry {

@@ -1,4 +1,5 @@
 // 同一弹层中依次浏览提供方和模型，Pi 回执决定当前选中项。
+import { t, type MessageKey } from "../shared/i18n";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { SidebarModel, SidebarSettingsCandidates, SidebarStatus } from "../contracts/sidebar";
 
@@ -11,7 +12,7 @@ type Props = {
   onModel(model: SidebarModel): void;
   onLevel(level: string): void;
 };
-const labels: Record<string, string> = {
+const labels: Record<string, MessageKey> = {
   off: "关闭",
   minimal: "最低",
   low: "低",
@@ -20,6 +21,9 @@ const labels: Record<string, string> = {
   xhigh: "最高",
   max: "最大",
 };
+function levelLabel(level: string) {
+  return Object.hasOwn(labels, level) ? t(labels[level]) : level;
+}
 const modelLabel = (id: string) =>
   id
     .split(/([\s-])/)
@@ -38,7 +42,7 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
   const [query, setQuery] = useState("");
   const catalog = candidates?.sessionId === status.session?.id ? candidates : undefined;
   const model = status.model;
-  const title = model ? modelLabel(model.id) : "选择模型";
+  const title = model ? modelLabel(model.id) : t("选择模型");
   const enabled = status.actions.canChangeSettings && !busy;
   const models = catalog?.models ?? [];
   const counts = new Map<string, number>();
@@ -47,7 +51,7 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
     catalog?.model?.id === model?.id && catalog?.model?.provider === model?.provider
       ? (catalog?.thinkingLevels ?? [])
       : [];
-  const effort = labels[status.thinkingLevel ?? ""] ?? status.thinkingLevel ?? "—";
+  const effort = levelLabel(status.thinkingLevel ?? "—");
   const filter = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase());
   const providers = Array.from(counts.keys()).filter(filter);
   const matches = models.filter((item) => item.provider === provider && filter(item.id));
@@ -114,7 +118,7 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
         ref={panel}
         popover="auto"
         role="dialog"
-        aria-label="选择模型与推理档位"
+        aria-label={t("选择模型与推理档位")}
         onKeyDown={navigateKeys}
         onToggle={(e) => {
           if (e.newState === "open") {
@@ -128,14 +132,18 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
             <button
               type="button"
               id="picker-back"
-              aria-label="返回 Provider 列表"
+              aria-label={t("返回 Provider 列表")}
               onClick={() => navigate("providers")}
             >
               ‹
             </button>
           )}
           <strong>
-            {page === "providers" ? "选择 Provider" : page === "models" ? provider : "推理档位"}
+            {page === "providers"
+              ? t("选择 Provider")
+              : page === "models"
+                ? provider
+                : t("推理档位")}
           </strong>
         </header>
         {page !== "levels" && (
@@ -144,8 +152,8 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
             <input
               ref={search}
               id="picker-search"
-              aria-label={page === "models" ? "搜索模型" : "搜索 Provider"}
-              placeholder={page === "models" ? "搜索模型…" : "搜索 Provider…"}
+              aria-label={page === "models" ? t("搜索模型") : t("搜索 Provider")}
+              placeholder={page === "models" ? t("搜索模型…") : t("搜索 Provider…")}
               value={query}
               onChange={(e) => setQuery(e.currentTarget.value)}
             />
@@ -170,7 +178,9 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
               }}
             >
               <span>{name}</span>
-              <small>{counts.get(name)} 个模型</small>
+              <small>
+                {counts.get(name)} {t("个模型")}
+              </small>
               <i aria-hidden="true">›</i>
             </button>
           ))}
@@ -180,7 +190,7 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
           id="model-list"
           hidden={page !== "models"}
           role="group"
-          aria-label={`${provider} 模型`}
+          aria-label={t("{0} 模型", provider)}
         >
           {matches.map((item) => {
             const current = model?.provider === item.provider && model.id === item.id;
@@ -199,7 +209,7 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
                 }}
               >
                 <span>{modelLabel(item.id)}</span>
-                {current && <small>✓ 当前</small>}
+                {current && <small>{t("✓ 当前")}</small>}
               </button>
             );
           })}
@@ -208,7 +218,7 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
           className="picker-results"
           hidden={page !== "levels"}
           role="group"
-          aria-label="推理档位"
+          aria-label={t("推理档位")}
         >
           {levels.map((level) => (
             <button
@@ -222,14 +232,14 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
                 navigate("providers");
               }}
             >
-              <span>{labels[level] ?? level}</span>
-              {level === status.thinkingLevel && <small>✓ 当前</small>}
+              <span>{levelLabel(level)}</span>
+              {level === status.thinkingLevel && <small>{t("✓ 当前")}</small>}
             </button>
           ))}
         </div>
         {!hasResults && !error && (
           <p className="picker-feedback" role="status">
-            {busy ? "正在读取…" : query ? "没有匹配项" : "暂无可选项"}
+            {busy ? t("正在读取…") : query ? t("没有匹配项") : t("暂无可选项")}
           </p>
         )}
         {page === "providers" && (
@@ -240,7 +250,7 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
             disabled={!enabled || !levels.length}
             onClick={() => navigate("levels")}
           >
-            <span>推理档位</span>
+            <span>{t("推理档位")}</span>
             <strong>{effort}</strong>
             <i aria-hidden="true">›</i>
           </button>
@@ -249,7 +259,7 @@ export function ModelPicker({ status, candidates, busy, error, onRead, onModel, 
           <p role="alert" className="error">
             {error}{" "}
             <button type="button" disabled={!enabled} onClick={onRead}>
-              重试
+              {t("重试")}
             </button>
           </p>
         )}

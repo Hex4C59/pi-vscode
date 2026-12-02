@@ -1,4 +1,5 @@
 // Pi 插件管理客户端：串行调用 ESM worker，避免扩展宿主直接加载 Pi 的 ESM SDK。
+import { getLanguage, t } from "../../shared/i18n";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import type { SidebarPluginScope, SidebarPluginsSnapshot } from "../../contracts/sidebar";
@@ -61,7 +62,7 @@ export class PiPlugins implements PluginCatalog {
 
   private assertScopeAvailable(scope: SidebarPluginScope) {
     if (scope === "project" && !this.options.workspaceAvailable)
-      throw new Error("请先打开工作区，再管理当前项目的 Pi 插件。");
+      throw new Error(t("请先打开工作区，再管理当前项目的 Pi 插件。"));
   }
 
   private enqueue<T>(run: () => Promise<T>): Promise<T> {
@@ -82,7 +83,7 @@ function runWorker(
   return new Promise((resolveResult, reject) => {
     const child = spawn(nodePath, [workerPath, JSON.stringify(request)], {
       cwd: request.cwd,
-      env: process.env,
+      env: { ...process.env, PI_VSCODE_LANGUAGE: getLanguage() },
       stdio: ["ignore", "pipe", "pipe"],
     });
     const stdout: Buffer[] = [];
@@ -98,19 +99,19 @@ function runWorker(
     child.stdout.on("data", (chunk: Buffer) => {
       outputBytes += chunk.length;
       if (outputBytes > maxWorkerOutputBytes) {
-        fail(new Error("Pi 插件管理返回的数据过大。"));
+        fail(new Error(t("Pi 插件管理返回的数据过大。")));
         return;
       }
       stdout.push(chunk);
     });
     child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
-    child.on("error", (error) => fail(new Error(`无法启动 Pi 插件管理：${error.message}`)));
+    child.on("error", (error) => fail(new Error(t("无法启动 Pi 插件管理：{0}", error.message))));
     child.on("close", (code) => {
       if (settled) return;
       settled = true;
       const errorText = Buffer.concat(stderr).toString("utf8").trim();
       if (code !== 0) {
-        reject(new Error(errorText || `Pi 插件管理进程退出，状态码 ${String(code)}。`));
+        reject(new Error(errorText || t("Pi 插件管理进程退出，状态码 {0}。", String(code))));
         return;
       }
       try {
@@ -124,7 +125,10 @@ function runWorker(
       } catch (error) {
         reject(
           new Error(
-            `无法解析 Pi 插件管理结果：${error instanceof Error ? error.message : String(error)}`,
+            t(
+              "无法解析 Pi 插件管理结果：{0}",
+              error instanceof Error ? error.message : String(error),
+            ),
           ),
         );
       }

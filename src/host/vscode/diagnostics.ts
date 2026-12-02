@@ -1,4 +1,5 @@
 // 编辑器诊断：选取覆盖主光标行的一条诊断，保存当时的等级、消息和整行文本。
+import { t } from "../../shared/i18n";
 import type { SidebarDiagnosticReference } from "../../contracts/sidebar";
 import { diagnosticLabels } from "../../shared/reference";
 import type { SelectionLocation } from "./selection";
@@ -33,7 +34,7 @@ export function diagnosticChoices(items: readonly DiagnosticCandidate[], line: n
         a.range.start.character - b.range.start.character,
     )
     .map((diagnostic) => ({
-      label: `${diagnosticLabels[severityNames[diagnostic.severity]]} · ${diagnostic.range.start.line + 1}:${diagnostic.range.start.character + 1}`,
+      label: `${t(diagnosticLabels[severityNames[diagnostic.severity]])} · ${diagnostic.range.start.line + 1}:${diagnostic.range.start.character + 1}`,
       detail: diagnostic.message,
       diagnostic,
     }));
@@ -48,11 +49,11 @@ export async function pickDiagnostic(
   ) => PromiseLike<ReturnType<typeof diagnosticChoices>[number] | undefined>,
 ): Promise<DiagnosticSnapshot | undefined> {
   const choices = diagnosticChoices(items, editor.line);
-  if (!choices.length) throw new Error("光标所在行没有诊断。");
+  if (!choices.length) throw new Error(t("光标所在行没有诊断。"));
   const version = editor.version;
   const selected = choices.length === 1 ? choices[0] : await choose(choices);
   if (!selected) return;
-  if (editor.version !== version) throw new Error("文件已经变化，请重新选择诊断。");
+  if (editor.version !== version) throw new Error(t("文件已经变化，请重新选择诊断。"));
   const { range, severity, message } = selected.diagnostic;
   const last = lastLine(range);
   return {

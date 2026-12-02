@@ -1,4 +1,5 @@
 // 回复代码块：用当前主题显示只读预览，复制时取整段原文。
+import { useTranslation } from "../interfaceLanguage";
 import hljs from "highlight.js/lib/common";
 import { memo, useId, useMemo, useState } from "react";
 import { CopyButton } from "./copyButton";
@@ -15,6 +16,7 @@ export const CodeBlock = memo(function CodeBlock({
   text: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const t = useTranslation();
   const codeId = useId();
   const lines = useMemo(() => text.split("\n"), [text]);
   const long = lines.length > previewLines;
@@ -29,8 +31,8 @@ export const CodeBlock = memo(function CodeBlock({
   return (
     <div className="code-block">
       <div className="code-header">
-        <span className="code-language">{grammar?.name || language || "纯文本"}</span>
-        <CopyButton kind="code" text={text} label="复制完整代码" />
+        <span className="code-language">{grammar?.name || language || t("纯文本")}</span>
+        <CopyButton kind="code" text={text} label={t("复制完整代码")} />
       </div>
       <pre id={codeId} tabIndex={0}>
         {highlighted ? <code dangerouslySetInnerHTML={highlighted} /> : <code>{visible}</code>}
@@ -44,7 +46,7 @@ export const CodeBlock = memo(function CodeBlock({
           onClick={() => setExpanded(!expanded)}
         >
           <span className="icon i-chevron" aria-hidden="true" />
-          {expanded ? "收起代码" : `展开剩余 ${lines.length - previewLines} 行`}
+          {expanded ? t("收起代码") : t("展开剩余 {0} 行", lines.length - previewLines)}
         </button>
       )}
     </div>

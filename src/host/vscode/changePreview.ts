@@ -1,4 +1,5 @@
 // 写入预览：用当前待答项给 VS Code 提供两份只读文本。
+import { t } from "../../shared/i18n";
 import { basename } from "node:path";
 import * as vscode from "vscode";
 import type { AgentWritePreview } from "../../session/agentPort";
@@ -23,7 +24,7 @@ export function createChangePreview(getPreview: (id: string) => AgentWritePrevie
         "vscode.diff",
         target.with({ authority: "before" }),
         target.with({ authority: "after" }),
-        `Pi 写入预览 · ${basename(preview.path)}`,
+        t("Pi 写入预览 · {0}", basename(preview.path)),
       );
     },
     /** 关闭窗口时解除只读文档提供器。 */

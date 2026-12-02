@@ -1,4 +1,5 @@
 // 附件：校验工作区引用、图片文件和剪贴板截图，为提交准备正文和图片。
+import { t } from "../../shared/i18n";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
@@ -63,7 +64,7 @@ export function formatReferencePrompt(
   const blocks = references.map(
     ({ label, text }) => `${JSON.stringify(label)}\n${fencedText(text)}`,
   );
-  return `${question}\n\n引用：\n\n${blocks.join("\n\n")}`;
+  return t("{0}\n\n引用：\n\n{1}", question, blocks.join("\n\n"));
 }
 
 async function readBytes(path: string, limit: number, limitError: string) {
@@ -71,7 +72,7 @@ async function readBytes(path: string, limit: number, limitError: string) {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await handle.stat();
-    if (!info.isFile()) throw new Error("不是普通文件");
+    if (!info.isFile()) throw new Error(t("不是普通文件"));
     if (info.size > limit) throw new Error(limitError);
     const bytes = Buffer.alloc(limit + 1);
     let length = 0;
@@ -88,14 +89,14 @@ async function readBytes(path: string, limit: number, limitError: string) {
 }
 
 async function readText(path: string) {
-  const bytes = await readBytes(path, referenceSizeLimit, "文件超过 32 KiB");
+  const bytes = await readBytes(path, referenceSizeLimit, t("文件超过 32 KiB"));
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    throw new Error("文件不是有效的 UTF-8 文本");
+    throw new Error(t("文件不是有效的 UTF-8 文本"));
   }
-  if (text.includes("\0")) throw new Error("文件不是文本");
+  if (text.includes("\0")) throw new Error(t("文件不是文本"));
   return text;
 }
 
@@ -103,7 +104,7 @@ function imageContent(bytes: Buffer): AgentImage {
   let mimeType: AgentImage["mimeType"];
   if (bytes.subarray(0, pngHeader.length).equals(pngHeader)) mimeType = "image/png";
   else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) mimeType = "image/jpeg";
-  else throw new Error("请使用 PNG 或 JPEG 图片");
+  else throw new Error(t("请使用 PNG 或 JPEG 图片"));
   return { type: "image", mimeType, data: bytes.toString("base64") };
 }
 
@@ -115,7 +116,7 @@ async function readImage(image: StoredImage): Promise<AgentImage> {
   if ("content" in image) return image.content;
   const { file, name } = image;
   try {
-    return imageContent(await readBytes(file, maxImageBytes, imageSizeError));
+    return imageContent(await readBytes(file, maxImageBytes, t(imageSizeError)));
   } catch (error) {
     throw readError(name, error as NodeJS.ErrnoException);
   }
@@ -124,11 +125,11 @@ async function readImage(image: StoredImage): Promise<AgentImage> {
 function readError(path: string, error: NodeJS.ErrnoException) {
   const reason =
     error.code === "ENOENT"
-      ? "文件已删除"
+      ? t("文件已删除")
       : error.code === "EISDIR"
-        ? "不是普通文件"
+        ? t("不是普通文件")
         : error.code
-          ? "无法读取文件"
+          ? t("无法读取文件")
           : error.message;
   return new Error(`${path}：${reason}。`);
 }
@@ -140,7 +141,7 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
   const pastedImages = new Map<string, PastedImage>();
   const rootOnDisk = () =>
     realpath(root).catch(() => {
-      throw new Error("Pi 工作区文件夹不可用。");
+      throw new Error(t("Pi 工作区文件夹不可用。"));
     });
   const ownsTarget = (realRoot: string, target: string) => {
     const path = childPath(realRoot, target);
@@ -149,7 +150,7 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
   const checkTarget = async (file: string, realRoot: string) => {
     const target = await realpath(file);
     if (!owns(file) || !ownsTarget(realRoot, target)) {
-      throw new Error("目标不在 Pi 使用的工作区内");
+      throw new Error(t("目标不在 Pi 使用的工作区内"));
     }
     return target;
   };
@@ -162,7 +163,7 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
   };
   const diagnosticPath = async (file: string) => {
     const path = childPath(root, file)?.split(sep).join("/");
-    if (!path || !owns(file)) throw new Error("请在 Pi 使用的工作区文件夹中选择诊断。");
+    if (!path || !owns(file)) throw new Error(t("请在 Pi 使用的工作区文件夹中选择诊断。"));
     await checkSelectionPath(file, path);
     return path;
   };
@@ -187,11 +188,11 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
         (/^[a-z][a-z\d+.-]*:/i.test(filename) && !/^[a-z]:[/\\]/i.test(filename)) ||
         filename.includes("\0")
       )
-        throw new Error("请选择当前工作区内的文件。");
+        throw new Error(t("请选择当前工作区内的文件。"));
       const file = resolve(root, filename);
-      if (!childPath(root, file) || !owns(file)) throw new Error("目标不在 Pi 使用的工作区内。");
+      if (!childPath(root, file) || !owns(file)) throw new Error(t("目标不在 Pi 使用的工作区内。"));
       const target = await checkTarget(file, await rootOnDisk());
-      if (!(await stat(target)).isFile()) throw new Error("链接目标不是普通文件。");
+      if (!(await stat(target)).isFile()) throw new Error(t("链接目标不是普通文件。"));
       return { file: target, ...(suffix ? { line: Number(suffix[1]) } : {}) };
     },
     /** 先筛选并排序路径，只为这次交付的候选签发标识。 */
@@ -221,9 +222,9 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
     async addSelection(snapshot) {
       const { file, start, end, text } = snapshot;
       const path = childPath(root, file)?.split(sep).join("/");
-      if (!path || !owns(file)) throw new Error("请在 Pi 使用的工作区文件夹中选中一段代码。");
+      if (!path || !owns(file)) throw new Error(t("请在 Pi 使用的工作区文件夹中选中一段代码。"));
       if (Buffer.byteLength(text) > referenceSizeLimit)
-        throw new Error(`${path}：选区超过 32 KiB。`);
+        throw new Error(t("{0}：选区超过 32 KiB。", path));
       await checkSelectionPath(file, path);
       const reference: SidebarSelectionReference = {
         kind: "selection",
@@ -243,7 +244,7 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
         Buffer.byteLength(snapshot.message) + Buffer.byteLength(snapshot.codeText) >
         referenceSizeLimit
       )
-        throw new Error(`${path}：诊断消息与代码合计超过 32 KiB。`);
+        throw new Error(t("{0}：诊断消息与代码合计超过 32 KiB。", path));
       const reference: SidebarDiagnosticReference = {
         kind: "diagnostic",
         id: randomUUID(),
@@ -269,12 +270,12 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
     },
     /** 页面还可能用原截图，保留它和本次签发的截图供重开侧栏使用。 */
     addPastedImage(bytes, retainedImageId) {
-      if (bytes.byteLength > maxImageBytes) throw new Error(`${imageSizeError}。`);
+      if (bytes.byteLength > maxImageBytes) throw new Error(t("图片超过 5 MiB。"));
       const content = imageContent(Buffer.from(bytes));
       const reference: SidebarImageReference = {
         kind: "image",
         id: randomUUID(),
-        name: "剪贴板截图",
+        name: t("剪贴板截图"),
       };
       for (const id of pastedImages.keys()) {
         if (id !== retainedImageId) pastedImages.delete(id);
@@ -287,13 +288,13 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
       const pasted = pastedImages.get(id);
       if (pasted) return imageDataUrl(pasted.content);
       const reference = byId.get(id);
-      if (reference?.kind !== "image") throw new Error("图片引用已失效，请重新添加。");
+      if (reference?.kind !== "image") throw new Error(t("图片引用已失效，请重新添加。"));
       return imageDataUrl(await readImage(reference));
     },
     /** 仅允许打开已签发且仍属于当前工作区的选区位置。 */
     async locateSelection(id) {
       const reference = byId.get(id);
-      if (reference?.kind !== "selection") throw new Error("选区引用已失效，请重新添加。");
+      if (reference?.kind !== "selection") throw new Error(t("选区引用已失效，请重新添加。"));
       const { file, path, start, end } = reference;
       await checkSelectionPath(file, path);
       return { file, start, end };
@@ -302,17 +303,17 @@ export function createAttachments({ root, findFiles, owns }: ReferenceOptions): 
     async preparePrompt(text, referenceIds) {
       if (!referenceIds.length) return { text };
       if (referenceIds.length > maxReferences) {
-        throw new Error(`一次最多添加 ${maxReferences} 项引用。`);
+        throw new Error(t("一次最多添加 {0} 项引用。", maxReferences));
       }
-      if (!text.trim()) throw new Error("请先输入问题。");
-      if (text.startsWith("/")) throw new Error("请先移除引用，再运行 Pi 命令。");
+      if (!text.trim()) throw new Error(t("请先输入问题。"));
+      if (text.startsWith("/")) throw new Error(t("请先移除引用，再运行 Pi 命令。"));
       const references = [...new Set(referenceIds)].map((id) => {
         const reference = byId.get(id) ?? pastedImages.get(id);
-        if (!reference) throw new Error("引用已失效，请重新选择。");
+        if (!reference) throw new Error(t("引用已失效，请重新选择。"));
         return reference;
       });
       const selectedImages = references.filter((reference) => reference.kind === "image");
-      if (selectedImages.length > 1) throw new Error("一次只能发送一张图片。");
+      if (selectedImages.length > 1) throw new Error(t("一次只能发送一张图片。"));
       let realRoot: Promise<string> | undefined;
       const [blocks, images] = await Promise.all([
         Promise.all(

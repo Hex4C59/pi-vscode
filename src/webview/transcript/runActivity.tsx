@@ -1,4 +1,5 @@
 // 运行提示：在输入框上方显示当前工具或正在生成的回复。
+import { t } from "../../shared/i18n";
 import type { SidebarEntry } from "../../contracts/sidebar";
 import { stepTitle } from "./executionSteps";
 
@@ -11,7 +12,7 @@ function activityLabel(entries: SidebarEntry[]) {
       return target ? `${verb} · ${target}` : verb;
     }
   }
-  return "Pi 正在回复…";
+  return t("Pi 正在回复…");
 }
 
 /** 记录区滚动或工具组收起时，仍能看见当前进度。 */

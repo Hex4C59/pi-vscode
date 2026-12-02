@@ -1,4 +1,5 @@
 // 会话顶栏：在标题位置改名，通过更多菜单打开工作区操作。
+import { t } from "../shared/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SidebarStatus } from "../contracts/sidebar";
 
@@ -22,7 +23,7 @@ export function SessionPicker({
   const session = status.session;
   const enabled = !!session && status.actions.canManageSessions;
   const editing = name !== undefined && enabled;
-  const title = session?.name || (session ? "未命名会话" : "未连接");
+  const title = session?.name || (session ? t("未命名会话") : t("未连接"));
   useEffect(() => {
     if (editing) {
       field.current?.focus();
@@ -49,7 +50,7 @@ export function SessionPicker({
         type="button"
         disabled={!enabled}
         title={`${title}\n${status.workspace ?? ""}`}
-        aria-label={`会话历史 · ${title}`}
+        aria-label={t("会话历史 · {0}", title)}
         data-session-id={session?.id ?? ""}
         data-session-name={session?.name ?? ""}
         onClick={onPick}
@@ -64,7 +65,7 @@ export function SessionPicker({
         <div
           className="inline-rename"
           role="group"
-          aria-label="重命名会话"
+          aria-label={t("重命名会话")}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget)) end(false);
           }}
@@ -81,7 +82,7 @@ export function SessionPicker({
         >
           <input
             id="rename-title"
-            aria-label="会话名称"
+            aria-label={t("会话名称")}
             ref={field}
             value={name}
             onChange={(e) => setName(e.currentTarget.value)}
@@ -89,13 +90,13 @@ export function SessionPicker({
           <button
             id="rename-save"
             type="button"
-            aria-label="保存名称"
+            aria-label={t("保存名称")}
             disabled={!name.trim()}
             onClick={save}
           >
             ✓
           </button>
-          <button id="rename-cancel" type="button" aria-label="取消改名" onClick={() => end()}>
+          <button id="rename-cancel" type="button" aria-label={t("取消改名")} onClick={() => end()}>
             ×
           </button>
         </div>
@@ -107,8 +108,8 @@ export function SessionPicker({
           type="button"
           disabled={!enabled}
           onClick={onNew}
-          aria-label="新建会话"
-          title="新建会话"
+          aria-label={t("新建会话")}
+          title={t("新建会话")}
         >
           <span className="icon i-plus" aria-hidden="true" />
         </button>
@@ -117,8 +118,8 @@ export function SessionPicker({
           className="quiet icon-button"
           type="button"
           popoverTarget="session-menu"
-          aria-label="更多操作"
-          title="更多操作"
+          aria-label={t("更多操作")}
+          title={t("更多操作")}
         >
           <span className="panel-glyph" aria-hidden="true" />
         </button>
@@ -127,7 +128,7 @@ export function SessionPicker({
         ref={menu}
         id="session-menu"
         popover="auto"
-        aria-label="会话操作"
+        aria-label={t("会话操作")}
         onClick={() => menu.current?.hidePopover()}
       >
         <button
@@ -136,7 +137,7 @@ export function SessionPicker({
           disabled={!enabled}
           onClick={() => setName(session?.name ?? "")}
         >
-          重命名会话
+          {t("重命名会话")}
         </button>
         {children}
       </nav>

@@ -24,6 +24,25 @@
     "virtualWorkspaces": false
   },
   "contributes": {
+    "configuration": {
+      "title": "Pi",
+      "properties": {
+        "pi.language": {
+          "type": "string",
+          "enum": [
+            "zh-CN",
+            "en"
+          ],
+          "enumItemLabels": [
+            "简体中文",
+            "English"
+          ],
+          "default": "zh-CN",
+          "scope": "application",
+          "description": "%language.description%"
+        }
+      }
+    },
     "viewsContainers": {
       "secondarySidebar": [
         {
@@ -46,7 +65,7 @@
     "commands": [
       {
         "command": "pi.start",
-        "title": "Pi: 打开侧栏",
+        "title": "%command.open%",
         "icon": {
           "light": "media/pi-light.svg",
           "dark": "media/pi-dark.svg"
