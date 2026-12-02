@@ -109,9 +109,6 @@ export interface SidebarPluginsSnapshot {
   packages: SidebarPluginPackage[];
 }
 
-export const maxReferences = 4;
-export const maxImageBytes = 5 * 1024 * 1024;
-
 export interface SidebarFileReference {
   kind: "file";
   id: string;
@@ -126,13 +123,7 @@ export interface SidebarSelectionReference {
   endLine: number;
 }
 
-export const diagnosticLabels = {
-  Error: "错误",
-  Warning: "警告",
-  Information: "信息",
-  Hint: "提示",
-} as const;
-export type DiagnosticSeverity = keyof typeof diagnosticLabels;
+export type DiagnosticSeverity = "Error" | "Warning" | "Information" | "Hint";
 
 export interface SidebarDiagnosticReference {
   kind: "diagnostic";
@@ -156,18 +147,6 @@ export type SidebarReference =
   | SidebarSelectionReference
   | SidebarDiagnosticReference
   | SidebarImageReference;
-
-/** 提问与引用列表使用相同的相对路径、行号和文件名标签。 */
-export function referenceLabel(reference: SidebarReference) {
-  if (reference.kind === "image") return reference.name;
-  if (reference.kind === "file") return reference.path;
-  const { path, startLine, endLine } = reference;
-  const location =
-    startLine === endLine ? `${path}:${startLine}` : `${path}:${startLine}-${endLine}`;
-  return reference.kind === "diagnostic"
-    ? `${location} · ${diagnosticLabels[reference.severity]}`
-    : location;
-}
 
 export interface SidebarCommand {
   name: string;

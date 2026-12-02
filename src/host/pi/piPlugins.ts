@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import type { SidebarPluginScope, SidebarPluginsSnapshot } from "../../contracts/sidebar";
+import type { PluginCatalog } from "../../session/pluginCatalog";
 import { resolveNode } from "./piLauncher";
 
 export type PiPluginWorkerOperation =
@@ -27,7 +28,7 @@ type PiPluginsOptions = {
 const maxWorkerOutputBytes = 1024 * 1024;
 
 /** 串行执行 Pi 包管理操作，并返回设置页可直接渲染的清单。 */
-export class PiPlugins {
+export class PiPlugins implements PluginCatalog {
   private queue: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: PiPluginsOptions) {}

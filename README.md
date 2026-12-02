@@ -61,7 +61,7 @@ Pi 默认以工作区第一个文件夹为工作目录，使用已配置的 Pi �
 
 - `npm run lint` 用 ESLint 检查源码、测试和构建脚本。扩展源码还会检查漏处理的 Promise，宿主与侧栏的消息入口会检查漏写的分支。
     - `npm run format:check` 检查排版，`npm run format` 用 Prettier 整理代码、样式和配置文件。命名、导入和注释约定见 `AGENTS.md`。
-- `npm run check` 检查扩展类型。
+- `npm run check` 检查扩展类型，并用 `scripts/check-architecture.mjs` 校验[目标架构的依赖方向](docs/architecture/target.md#依赖方向)：越层导入、契约运行时导出和循环引用都会让检查失败。
 - `npm test` 用 Vitest 运行 RPC 和会话集成测试以及 JSONL 分帧属性测试。
 - `npm run test:property` 单跑属性测试。用失败输出中的 `seed` 和 `path` 设置 `FC_SEED` 和 `FC_PATH`，即可重放反例。
 - `npm run test:e2e` 启动真实桌面编辑器和 Pi CLI，由回环地址上的模拟模型提供响应。每条用例单独创建工作区和配置，无需模型账号。用 `-t` 后接用例 ID 或正则可只跑相关路径。

@@ -34,9 +34,9 @@
 ## Final Phase: Polish
 
 - [x] **T008** 更新说明并验证原有与新增路径 · `README.md`、`ARCHITECTURE.md`、`docs/verification/feature-map.md`、`docs/verification/reliability-checklist.md`
-- [x] **T009** 检查干净 VSIX 并登记结果 · `docs/increments/README.md`、[008 验收记录](../../../test-results/008-image-attachments/verification.md)
+- [x] **T009** 检查干净 VSIX 并登记结果 · `docs/increments/README.md`
 
-开发模式 30 条桌面用例通过。独立安装 VSIX 的 10 条用例通过，覆盖图片发送与重试、`@`、选区、斜杠补全和写入审批。 [完整桌面报告](../../../test-results/e2e/2026-11-25T09-26-14.251Z-BAXPvd/verification.json) · [独立安装报告](../../../test-results/e2e/2026-11-25T09-31-53.093Z-qEAtdX/verification.json)
+开发模式 30 条桌面用例通过。独立安装 VSIX 的 10 条用例通过，覆盖图片发送与重试、`@`、选区、斜杠补全和写入审批。两张桌面报告当初存在 `test-results/e2e/` 下，该目录不入库，已随工作区清理，当前不提供链接。
 
 ## AC 覆盖自检
 

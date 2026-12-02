@@ -92,7 +92,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "check": "tsc -p . --noEmit",
+    "check": "tsc -p . --noEmit && node scripts/check-architecture.mjs",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

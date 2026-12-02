@@ -9,7 +9,7 @@ import {
   type DiagnosticEditor,
   type DiagnosticCandidate,
 } from "../../src/host/vscode/diagnostics";
-import { referenceLabel } from "../../src/contracts/sidebar";
+import { referenceLabel } from "../../src/shared/reference";
 
 const editor: DiagnosticEditor = {
   file: "/workspace/main.ts",

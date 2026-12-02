@@ -1,5 +1,6 @@
 // 编辑器诊断：选取覆盖主光标行的一条诊断，保存当时的等级、消息和整行文本。
-import { diagnosticLabels, type SidebarDiagnosticReference } from "../../contracts/sidebar";
+import type { SidebarDiagnosticReference } from "../../contracts/sidebar";
+import { diagnosticLabels } from "../../shared/reference";
 import type { SelectionLocation } from "./selection";
 
 export type DiagnosticSnapshot = Omit<SidebarDiagnosticReference, "id" | "kind" | "path"> & {

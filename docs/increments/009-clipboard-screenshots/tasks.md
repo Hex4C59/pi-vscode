@@ -34,9 +34,9 @@
 ## Final Phase: Polish
 
 - [x] **T008** 更新使用说明和回归规则 · `README.md`、`ARCHITECTURE.md`、`docs/verification/feature-map.md`、`docs/verification/reliability-checklist.md`
-- [x] **T009** 复验干净 VSIX 并登记结果 · `docs/increments/README.md`、[009 验收记录](../../../test-results/009-clipboard-screenshots/verification.md)
+- [x] **T009** 复验干净 VSIX 并登记结果 · `docs/increments/README.md`
 
-开发模式 31 条桌面用例通过。干净 VSIX 的 12 条用例包括真实剪贴板粘贴、图片和文字引用、草稿回执、命令补全与写入审批。 [全量桌面报告](../../../test-results/e2e/2026-11-25T10-46-21.250Z-W4A56Q/verification.json) · [独立安装报告](../../../test-results/e2e/2026-11-25T10-46-21.252Z-nUujFp/verification.json)
+开发模式 31 条桌面用例通过。干净 VSIX 的 12 条用例包括真实剪贴板粘贴、图片和文字引用、草稿回执、命令补全与写入审批。两张桌面报告当初存在 `test-results/e2e/` 下，该目录不入库，已随工作区清理，当前不提供链接。
 
 ## AC 覆盖自检
 

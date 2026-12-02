@@ -18,6 +18,7 @@ tsconfig.test.json
 scripts/**
 docs/**
 AGENTS.md
+ARCHITECTURE.md
 .prettierignore
 eslint.config.mjs
 prettier.config.mjs

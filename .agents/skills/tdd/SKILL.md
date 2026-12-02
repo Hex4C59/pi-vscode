@@ -35,7 +35,7 @@ description: 用测试驱动开发完成 pi-vscode 的缺陷修复或新增、�
 - 按[项目验证技能](../verify-pi-vscode/SKILL.md)运行 `npm run check`、`npm test` 和适用的 E2E，涉及属性测试时加跑 `npm run test:property`。命令以 `package.json` 的 `scripts` 为准，不假设脚本名。
 - 目标用例绿了不等于套件绿：完成前跑一遍完整测试命令。任何失败——包括不是这次改动引起的——都要如实报告，不能略过。
 - 如果发现验收依据有误，先明确正确的预期，再从红灯重走一遍。
-- 需要提交时按 [git-commit](../git-commit/SKILL.md) 处理。
+- 需要提交时按仓库已有的提交习惯处理；本轮改动与红绿灯证据分开提交，提交信息说明验证范围。
 
 ## 第四步：交付证据
 

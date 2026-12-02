@@ -1,7 +1,6 @@
 // 侧栏应用：组合会话、记录、设置和输入区，并把用户动作发给宿主。
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
-  maxImageBytes,
   type HostToWebview,
   type SidebarModel,
   type SidebarPluginPackage,
@@ -9,6 +8,7 @@ import {
   type SidebarPluginsSnapshot,
   type WebviewToHost,
 } from "../contracts/sidebar";
+import { maxImageBytes } from "../shared/reference";
 import type { CommandQuery } from "./commandQuery";
 import { Composer } from "./composer";
 import { ContextMenu } from "./contextMenu";

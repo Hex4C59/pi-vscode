@@ -26,8 +26,9 @@
 | 022 | copilot-conversation | done | 按参考截图调整 Pi 的会话标题、记录与输入栏。 |
 | 023 | ready-empty-session | done | 顶栏「＋」复用已确认的空会话并聚焦草稿，「更多」可新建独立会话。 |
 | 024 | independent-session-start | done | 独立会话复用模型目录，沙盒预检与首条消息并行。 |
+| 025 | architecture-alignment | done | 目标架构瘦身对齐，插件端口进 `session/`，`npm run check` 增加依赖门禁。 |
 
-**下一个可用编号：025**
+**下一个可用编号：026**
 
 > 状态取值：planned / in-progress / done / abandoned
 > `planned` 只有 spec，`in-progress` 是 spec 写了、后续文档按需补齐，`done` 要求三份齐备且代码与验收已完成。

@@ -1,6 +1,7 @@
 // 输入区：处理候选、提问和截图粘贴，保留浏览器的文本编辑操作。
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { referenceLabel, type SidebarCommand, type SidebarReference } from "../contracts/sidebar";
+import type { SidebarCommand, SidebarReference } from "../contracts/sidebar";
+import { referenceLabel } from "../shared/reference";
 import {
   completeCommand,
   getCommandQuery,

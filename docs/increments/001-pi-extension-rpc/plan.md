@@ -5,7 +5,7 @@
 | 来源 | 已核对的事实与本次用法 |
 | --- | --- |
 | 既有代码 | 扩展宿主使用 TypeScript、Node.js 和 VS Code API，侧栏使用现有 DOM 和 Quick Pick。构建入口仍生成 `out/extension.js` 与 `out/chat.js`。运行环境为 VS Code 1.106+ 和 Node.js 22.19+。 [扩展清单](../../../package.json) · [构建](../../../scripts/esbuild.mjs) · [运行环境](../../../README.md#安装与启动) |
-| 既有代码 | `package-lock.json` 锁定 Pi `1.6.0`。`PiRpc` 已实现流式 UTF-8 解码、LF 分帧、请求匹配和退出诊断。`AgentClient` 已维护轮次和对话框，`chatView.ts` 的模型选择器直接显示模型 ID 和 provider。 [锁文件](../../../package-lock.json) · [PiRpc](../../../src/host/pi/piRpc.ts) · [AgentClient](../../../src/agentClient.ts) · [模型选择](../../../src/chatView.ts#L118) |
+| 既有代码 | `package-lock.json` 锁定 Pi `1.6.0`。`PiRpc` 已实现流式 UTF-8 解码、LF 分帧、请求匹配和退出诊断。`AgentClient` 已维护轮次和对话框，侧栏的模型选择器直接显示模型 ID 和 provider。 [锁文件](../../../package-lock.json) · [PiRpc](../../../src/host/pi/piRpc.ts) · [Pi 适配器](../../../src/host/pi/piAgent.ts) |
 | 既有代码 | 已有 Vitest、fast-check、基于 Node HTTP 的固定 SSE 模型和桌面 CDP 驱动。语法备忘已有绝对 CLI 路径、JSONL 解码和 `FC_SEED`/`FC_PATH` 的说明。 [测试配置](../../../vitest.config.mts) · [本地模型](../../../tests/fixtures/fake-model-server.ts) · [桌面环境](../../../tests/e2e/desktop.ts) · [语法备忘](../../syntax-notes.md) |
 | 约束文件 | `spec.md` 的 AC-01～AC-07 是唯一需求源。目标架构提供第 1 步的分层、启动限制和时序依据。`AgentPort` 的定义取自目标架构，`extension_ui_request` 的字段与应答规则取自随包的 `docs/rpc-extension-ui.md`。命令、信任与模型注册另核对了随包的 `rpc-commands.md`、`security.md` 和 `custom-provider.md`。 [定稿 spec](spec.md) · [目标接口](../../architecture/target.md#接口与状态归属) · [验证约束](../../../AGENTS.md#开发验证) |
 | 本次新增 | 增加连接接口、Pi 启动与适配模块、侧栏命令选择和启动失败后的终端入口，以及对应测试。无新增依赖。已在清单与锁文件核对 Pi、Vitest 和 fast-check，在宿主与测试中确认 Quick Pick、Node 子进程、HTTP SSE 和 CDP 已有调用，终端使用现有 VS Code API。
@@ -101,7 +101,7 @@ AC-06 在命令提交前通过现有桌面 CDP 开始记录 VS Code 工作台错
 
 ### AC-07 回归门禁与记录
 
-- RPC-01/02、SESSION-01/02 用 `npm exec -- vitest run --project integration tests/integration/piRpc.test.ts tests/integration/agentClient.test.ts -t 'RPC-01|RPC-02|SESSION-01|SESSION-02'` 定向检查。四条继续使用受控子进程，均须执行且通过，保留原有乱序与分段、退出与 stderr、轮次收尾和中止顺序的断言。 [RPC 用例](../../../tests/integration/piRpc.test.ts) · [会话用例](../../../tests/integration/agentClient.test.ts)
+- RPC-01/02、SESSION-01/02 用 `npm exec -- vitest run --project integration tests/integration/piRpc.test.ts tests/integration/chatSession.test.ts -t 'RPC-01|RPC-02|SESSION-01|SESSION-02'` 定向检查。四条继续使用受控子进程，均须执行且通过，保留原有乱序与分段、退出与 stderr、轮次收尾和中止顺序的断言。 [RPC 用例](../../../tests/integration/piRpc.test.ts) · [会话用例](../../../tests/integration/chatSession.test.ts)
 - RPC-P01 用 `npm run test:property` 执行，保留原用例名与 300 次生成的回归覆盖。并运行 `npm run lint`、`npm run format:check`、`npm run check` 和 `npm test`，要求退出码为 `0`，目标用例均有通过记录。
 - 按 README 构建并安装本次 VSIX，设置 `PI_E2E_EDITOR`、`PI_E2E_CLI` 和 `PI_E2E_VSIX`，运行 `npm run test:e2e -- -t 'E2E-01'`。报告中 E2E-01 必须为 `passed`，步骤验证辅助侧栏、选区随提问发送、磁盘文件修改、Markdown 与草稿清理，包内 CLI 的版本核对为 `1.6.0`。按 R-03/R-04 补跑 `npm run test:e2e -- -t 'E2E-02|E2E-03'`。 [运行方式](../../../README.md#开发验证) · [功能地图](../../verification/feature-map.md)
 - 用 `npm ci` 和锁文件复现，桌面侧使用独立配置、临时工作区和回环固定模型。在独立干净运行环境重跑同一套门禁。检查报告中的目标用例均为 `passed`，新增跳过数为零。`--record-none` 只记录未执行。 [CI 取证约定](../../verification/ci-gate.md)

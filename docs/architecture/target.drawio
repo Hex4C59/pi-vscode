@@ -12,8 +12,8 @@
         <mxCell id="title" value="Pi for VS Code 目标架构" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=26;fontStyle=1;fontColor=#172d43;connectable=0;" vertex="1" parent="1">
           <mxGeometry x="24" y="14" width="500" height="38" as="geometry"/>
         </mxCell>
-        <mxCell id="legend" value="箭头指向被依赖的模块，虚线表示仅类型导入" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#43576a;connectable=0;" vertex="1" parent="1">
-          <mxGeometry x="24" y="55" width="500" height="24" as="geometry"/>
+        <mxCell id="legend" value="箭头指向被依赖的模块；虚线表示仅 import type" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#43576a;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="24" y="55" width="700" height="24" as="geometry"/>
         </mxCell>
         <mxCell id="runtime-note" value="原生 Pi 运行方式" style="rounded=1;arcSize=10;fillColor=#ffffff;strokeColor=#b1bfd0;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=17;fontStyle=1;fontColor=#284b6d;align=left;verticalAlign=top;spacingLeft=15;spacingTop=9;connectable=0;" vertex="1" parent="1">
           <mxGeometry x="778" y="96" width="238" height="118" as="geometry"/>
@@ -45,14 +45,14 @@
         <mxCell id="pi" value="Pi 适配" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#82a3c5;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=18;fontStyle=1;fontColor=#172d43;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
           <mxGeometry x="44" y="288" width="186" height="86" as="geometry"/>
         </mxCell>
-        <mxCell id="pi-detail" value="host/pi/&#xa;RPC、会话与包管理" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#43576a;connectable=0;" vertex="1" parent="pi">
-          <mxGeometry x="0" y="35" width="186" height="42" as="geometry"/>
+        <mxCell id="pi-detail" value="host/pi/&#xa;RPC、会话、包管理 worker" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#43576a;connectable=0;" vertex="1" parent="pi">
+          <mxGeometry x="4" y="31" width="178" height="46" as="geometry"/>
         </mxCell>
-        <mxCell id="session" value="会话与资源" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7eb2a8;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=18;fontStyle=1;fontColor=#16443d;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
+        <mxCell id="session" value="会话与插件" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7eb2a8;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=18;fontStyle=1;fontColor=#16443d;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
           <mxGeometry x="270" y="288" width="214" height="86" as="geometry"/>
         </mxCell>
-        <mxCell id="session-detail" value="session/ · resources/&#xa;轮次、历史与命令目录" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#305b55;connectable=0;" vertex="1" parent="session">
-          <mxGeometry x="0" y="35" width="214" height="42" as="geometry"/>
+        <mxCell id="session-detail" value="session/ 轮次、历史&#xa;与插件目录端口" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#305b55;connectable=0;" vertex="1" parent="session">
+          <mxGeometry x="6" y="31" width="202" height="46" as="geometry"/>
         </mxCell>
         <mxCell id="vscode" value="VS Code 接入" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#82a3c5;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=18;fontStyle=1;fontColor=#172d43;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
           <mxGeometry x="524" y="288" width="200" height="86" as="geometry"/>
@@ -66,25 +66,25 @@
         <mxCell id="webview-detail" value="webview/main.tsx&#xa;草稿、交互与渲染" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#594570;connectable=0;" vertex="1" parent="webview">
           <mxGeometry x="0" y="35" width="198" height="42" as="geometry"/>
         </mxCell>
-        <mxCell id="agent-port" value="会话与资源接口" style="rounded=1;arcSize=14;fillColor=#f6fcfa;strokeColor=#73ad9f;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=18;fontStyle=1;fontColor=#16443d;verticalAlign=top;spacingTop=11;" vertex="1" parent="1">
+        <mxCell id="agent-port" value="端口与契约" style="rounded=1;arcSize=14;fillColor=#f6fcfa;strokeColor=#73ad9f;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=18;fontStyle=1;fontColor=#16443d;verticalAlign=top;spacingTop=11;" vertex="1" parent="1">
           <mxGeometry x="270" y="418" width="214" height="72" as="geometry"/>
         </mxCell>
-        <mxCell id="agent-port-path" value="AgentPort、历史与资源" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#305b55;connectable=0;" vertex="1" parent="agent-port">
-          <mxGeometry x="0" y="37" width="214" height="22" as="geometry"/>
+        <mxCell id="agent-port-path" value="agentPort · sessionHistory&#xa;pluginCatalog" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#305b55;connectable=0;" vertex="1" parent="agent-port">
+          <mxGeometry x="6" y="30" width="202" height="38" as="geometry"/>
         </mxCell>
-        <mxCell id="sidebar-contract" value="侧栏消息契约" style="rounded=1;arcSize=14;fillColor=#fff7e8;strokeColor=#c9a563;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=18;fontStyle=1;fontColor=#443415;verticalAlign=top;spacingTop=11;" vertex="1" parent="1">
+        <mxCell id="sidebar-contract" value="契约与共用规则" style="rounded=1;arcSize=14;fillColor=#fff7e8;strokeColor=#c9a563;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontSize=18;fontStyle=1;fontColor=#443415;verticalAlign=top;spacingTop=11;" vertex="1" parent="1">
           <mxGeometry x="778" y="418" width="238" height="72" as="geometry"/>
         </mxCell>
-        <mxCell id="sidebar-contract-path" value="contracts/sidebar.ts" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#5e4b2b;connectable=0;" vertex="1" parent="sidebar-contract">
-          <mxGeometry x="0" y="37" width="238" height="22" as="geometry"/>
+        <mxCell id="sidebar-contract-path" value="contracts/sidebar.ts（仅类型）&#xa;shared/reference.ts（运行时值）" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=13;fontColor=#5e4b2b;connectable=0;" vertex="1" parent="sidebar-contract">
+          <mxGeometry x="6" y="30" width="226" height="38" as="geometry"/>
         </mxCell>
         <mxCell id="increment-001" style="rounded=1;arcSize=12;fillColor=#e8f5f2;strokeColor=#93c5ba;strokeWidth=1.5;connectable=0;" vertex="1" parent="1">
           <mxGeometry x="24" y="546" width="992" height="48" as="geometry"/>
         </mxCell>
-        <mxCell id="increment-001-title" value="001 迁移范围" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=16;fontStyle=1;fontColor=#16443d;connectable=0;" vertex="1" parent="increment-001">
+        <mxCell id="increment-001-title" value="025 范围" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=16;fontStyle=1;fontColor=#16443d;connectable=0;" vertex="1" parent="increment-001">
           <mxGeometry x="16" y="11" width="116" height="26" as="geometry"/>
         </mxCell>
-        <mxCell id="increment-001-detail" value="piLauncher、piAgent、piRpc 通过 AgentPort 接入现有侧栏，启动超时后可打开原生 Pi 终端。" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#305b55;connectable=0;" vertex="1" parent="increment-001">
+        <mxCell id="increment-001-detail" value="插件端口进 session/，共用运行时值进 shared/，依赖方向由 npm run check 自动校验。" style="text;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontSize=15;fontColor=#305b55;connectable=0;" vertex="1" parent="increment-001">
           <mxGeometry x="135" y="11" width="837" height="26" as="geometry"/>
         </mxCell>
         <mxCell id="extension-pi" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.7;strokeColor=#456784;endArrow=block;endSize=8;endFill=1;exitX=0;exitY=0.5;entryX=0.5;entryY=0;" edge="1" parent="1" source="extension" target="pi">
@@ -104,7 +104,7 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="vscode-session" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.7;strokeColor=#456784;endArrow=block;endSize=8;endFill=1;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="vscode" target="session">
+        <mxCell id="vscode-session" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.7;strokeColor=#456784;dashed=1;dashPattern=5 4;endArrow=block;endSize=8;endFill=1;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="vscode" target="session">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
         <mxCell id="pi-agent-port" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.7;strokeColor=#456784;dashed=1;dashPattern=5 4;endArrow=block;endSize=8;endFill=1;exitX=0.5;exitY=1;entryX=0;entryY=0.5;" edge="1" parent="1" source="pi" target="agent-port">
@@ -126,6 +126,25 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="webview-sidebar-contract" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.7;strokeColor=#456784;dashed=1;dashPattern=5 4;endArrow=block;endSize=8;endFill=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="webview" target="sidebar-contract">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="vscode-shared" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.7;strokeColor=#456784;endArrow=block;endSize=8;endFill=1;exitX=0.5;exitY=1;entryX=0.3;entryY=0;" edge="1" parent="1" source="vscode" target="sidebar-contract">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="624" y="400"/>
+              <mxPoint x="850" y="400"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pi-contract" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.7;strokeColor=#456784;dashed=1;dashPattern=5 4;endArrow=block;endSize=8;endFill=1;exitX=0.5;exitY=1;entryX=0.5;entryY=1;" edge="1" parent="1" source="pi" target="sidebar-contract">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="137" y="515"/>
+              <mxPoint x="897" y="515"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="session-contract" style="edgeStyle=segmentEdgeStyle;orthogonal=1;strokeWidth=1.7;strokeColor=#456784;dashed=1;dashPattern=5 4;endArrow=block;endSize=8;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="agent-port" target="sidebar-contract">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
       </root>

@@ -4,7 +4,7 @@
 
 侧栏当前把 Pi 当作一次性进程使用。`createPiLauncher` 给 RPC 和原生终端都固定追加 `--no-session`，Pi 不写会话文件；窗口重载后需要重新启动进程，模型上下文和聊天记录全部丢失。 [启动参数](../../../src/host/pi/piLauncher.ts) · [目标架构](../../architecture/target.md#生命周期与时序)
 
-`AgentClient` 只在扩展宿主内存里保存聊天条目、轮次和会话阶段。收起再打开侧栏可以靠快照恢复，但扩展宿主重载或窗口重载后实例消失，没有可读回来的 Pi 记录。`AgentState` 目前只有模型字段，`ChatStatus` 也没有会话标识或标题，侧栏无法显示当前是哪条会话。仓库里没有查询 Pi 会话目录的代码，用户无法找回之前的工作。 [会话状态](../../../src/agentClient.ts) · [页面状态](../../../src/protocol.ts#L21) · [端口状态](../../../src/session/agentPort.ts#L8)
+`AgentClient` 只在扩展宿主内存里保存聊天条目、轮次和会话阶段。收起再打开侧栏可以靠快照恢复，但扩展宿主重载或窗口重载后实例消失，没有可读回来的 Pi 记录。`AgentState` 目前只有模型字段，`ChatStatus` 也没有会话标识或标题，侧栏无法显示当前是哪条会话。仓库里没有查询 Pi 会话目录的代码，用户无法找回之前的工作。 [会话状态](../../../src/session/chatSession.ts) · [页面状态](../../../src/contracts/sidebar.ts) · [端口状态](../../../src/session/agentPort.ts)
 
 用户当前只能新建会话，不能改名，也不能在已保存的会话之间恢复或切换。目标架构的首版路径要求「新建、改名、恢复 Session」后标题、会话 ID 和记录与 Pi 一致，并在扩展取消切换时保留当前会话。 [首版路径](../../architecture/target.md#迁移与验收)
 

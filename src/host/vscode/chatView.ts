@@ -1,8 +1,8 @@
 // 侧栏视图：注册 Webview，把每个页面绑定接到宿主，并在释放时清理。
 import * as vscode from "vscode";
 import type { HostToWebview, WebviewToHost } from "../../contracts/sidebar";
-import type { PiPlugins } from "../pi/piPlugins";
 import type { ChatSession } from "../../session/chatSession";
+import type { PluginCatalog } from "../../session/pluginCatalog";
 import { createAttachments } from "./attachments";
 import { createChangePreview } from "./changePreview";
 import { createChatHost } from "./chatBridge";
@@ -42,7 +42,7 @@ export class PiChatView implements vscode.WebviewViewProvider, vscode.Disposable
     private readonly extension: vscode.Uri,
     folder: vscode.WorkspaceFolder | undefined,
     private readonly session: ChatSession,
-    plugins: PiPlugins,
+    plugins: PluginCatalog,
     private readonly openPiTerminal: () => void,
   ) {
     this.editorListener = vscode.window.onDidChangeActiveTextEditor((editor) => {

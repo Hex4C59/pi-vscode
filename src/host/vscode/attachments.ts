@@ -4,14 +4,12 @@ import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
-  maxImageBytes,
-  maxReferences,
-  referenceLabel,
   type SidebarDiagnosticReference,
   type SidebarFileReference,
   type SidebarImageReference,
   type SidebarSelectionReference,
 } from "../../contracts/sidebar";
+import { maxImageBytes, maxReferences, referenceLabel } from "../../shared/reference";
 import type { AgentImage, PreparedPrompt } from "../../session/agentPort";
 import type { DiagnosticSnapshot } from "./diagnostics";
 import { fencedText } from "./fencedText";

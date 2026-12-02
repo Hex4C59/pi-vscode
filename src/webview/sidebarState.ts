@@ -1,6 +1,5 @@
 // 页面状态：保护草稿、引用、输入候选和设置的异步结果。
 import {
-  maxReferences,
   type HostToWebview,
   type SidebarCommand,
   type SidebarEntry,
@@ -9,6 +8,7 @@ import {
   type SidebarSettingsCandidates,
   type SidebarStatus,
 } from "../contracts/sidebar";
+import { maxReferences } from "../shared/reference";
 import {
   completeCommand,
   getCommandQuery,

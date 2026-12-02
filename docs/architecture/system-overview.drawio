@@ -31,16 +31,16 @@
           <mxGeometry x="0" y="32" width="166" height="20" as="geometry"/>
         </mxCell>
         <mxCell id="provider" value="PiChatViewProvider" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7b9fc7;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
-          <mxGeometry x="236" y="199" width="188" height="63" as="geometry"/>
+          <mxGeometry x="238" y="199" width="178" height="63" as="geometry"/>
         </mxCell>
         <mxCell id="provider-detail" value="接入 VS Code API" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="provider">
           <mxGeometry x="0" y="32" width="188" height="20" as="geometry"/>
         </mxCell>
-        <mxCell id="agent" value="AgentClient" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7b9fc7;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
-          <mxGeometry x="454" y="199" width="168" height="63" as="geometry"/>
+        <mxCell id="agent" value="ChatSession + PiAgent" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7b9fc7;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
+          <mxGeometry x="432" y="199" width="212" height="63" as="geometry"/>
         </mxCell>
-        <mxCell id="agent-detail" value="侧栏记录与会话阶段" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="agent">
-          <mxGeometry x="0" y="32" width="168" height="20" as="geometry"/>
+        <mxCell id="agent-detail" value="会话规则与 Pi 适配" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#43576a;fontSize=13;connectable=0;" vertex="1" parent="agent">
+          <mxGeometry x="0" y="32" width="212" height="20" as="geometry"/>
         </mxCell>
         <mxCell id="rpc" value="PiRpc" style="rounded=1;arcSize=14;fillColor=#ffffff;strokeColor=#7b9fc7;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#172d43;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=9;" vertex="1" parent="1">
           <mxGeometry x="652" y="199" width="196" height="63" as="geometry"/>
@@ -51,7 +51,7 @@
         <mxCell id="pi" value="Pi CLI 子进程" style="rounded=1;arcSize=14;fillColor=#f4f0ff;strokeColor=#9677c0;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#362351;fontSize=16;fontStyle=1;verticalAlign=top;spacingTop=14;" vertex="1" parent="1">
           <mxGeometry x="347" y="390" width="194" height="72" as="geometry"/>
         </mxCell>
-        <mxCell id="pi-detail" value="--mode rpc --no-session" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#594570;fontSize=13;connectable=0;" vertex="1" parent="pi">
+        <mxCell id="pi-detail" value="--mode rpc · 持久会话" style="text;align=center;verticalAlign=middle;strokeColor=none;fillColor=none;fontFamily=Noto Sans CJK SC;fontColor=#594570;fontSize=13;connectable=0;" vertex="1" parent="pi">
           <mxGeometry x="0" y="37" width="194" height="20" as="geometry"/>
         </mxCell>
         <mxCell id="files" value="工作区文件" style="rounded=1;arcSize=14;fillColor=#eaf7f4;strokeColor=#69a497;strokeWidth=1.5;fontFamily=Noto Sans CJK SC;fontColor=#16443d;fontSize=16;fontStyle=1;" vertex="1" parent="1">

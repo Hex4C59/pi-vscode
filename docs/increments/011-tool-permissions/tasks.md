@@ -41,10 +41,10 @@
 ## Final Phase: Polish
 
 - [x] **T012** 删除旧打包入口和无调用字段，更新说明、功能地图与可靠性约定 · `README.md`、`ARCHITECTURE.md`、`docs/verification/feature-map.md`、`docs/verification/reliability-checklist.md`、`docs/syntax-notes.md`
-- [x] **T013** 运行静态检查、全量测试、属性测试与桌面回归，复验干净 VSIX并保存红绿灯证据 · `test-results/011-tool-permissions/verification.md`
+- [x] **T013** 运行静态检查、全量测试、属性测试与桌面回归，复验干净 VSIX并保存红绿灯证据 · `test-results/011-tool-permissions/verification.md`（`test-results/` 不入库，已随工作区清理）
 - [x] **T014** 完成增量索引和任务登记 · `docs/increments/README.md`、`docs/increments/011-tool-permissions/tasks.md`
 
-验证记录见 [verification.md](../../../test-results/011-tool-permissions/verification.md)。
+验证记录当初存在 `test-results/011-tool-permissions/verification.md`。该目录写在 `.gitignore` 里，没有随仓库交付，现已不在工作区，因此不提供链接；本条目的验收结论以任务清单和[可靠性清单](../../verification/reliability-checklist.md)的 `R-16` 为准。
 
 ## AC 覆盖自检
 

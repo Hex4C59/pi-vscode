@@ -1,6 +1,5 @@
 // 页面桥接：把页面动作转给会话，快照与私有回执只送回发起绑定。
 import {
-  maxReferences,
   type HostToWebview,
   type SidebarModel,
   type SidebarPluginScope,
@@ -9,10 +8,11 @@ import {
   type SidebarSnapshot,
   type WebviewToHost,
 } from "../../contracts/sidebar";
+import { maxReferences } from "../../shared/reference";
 import type { AgentCommand, AgentWritePreview } from "../../session/agentPort";
 import type { ChatSession, PromptMode } from "../../session/chatSession";
+import type { PluginCatalog } from "../../session/pluginCatalog";
 import type { SessionSummary } from "../../session/sessionHistory";
-import type { PiPlugins } from "../pi/piPlugins";
 import type { Attachments } from "./attachments";
 import type { DiagnosticSnapshot } from "./diagnostics";
 import type { SelectionLocation, SelectionSnapshot } from "./selection";
@@ -181,7 +181,7 @@ export interface ChatHostWorkbench {
 
 export interface ChatHostDependencies extends ChatHostWorkbench {
   session: ChatSession;
-  plugins?: Pick<PiPlugins, "read" | "install" | "remove" | "update">;
+  plugins?: PluginCatalog;
   attachments: Attachments | undefined;
   /** 由工作台交付用户明确选择的本地图片。 */
   pickImage(): Promise<string | undefined>;
